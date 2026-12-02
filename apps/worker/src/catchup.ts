@@ -17,7 +17,7 @@ import type { Hono } from 'hono';
 import { deviceOf, markRead } from './api';
 import { isSavedPages, parseList, storyTitle } from './db';
 import { levelSql, unreadCutoff } from './depth';
-import { dayKey, localHour } from './digest';
+import { localHour } from './digest';
 import type { AppVariables, Env } from './env';
 import { newId, now } from './ids';
 import { addTagToItems } from './my-tags';
@@ -265,10 +265,18 @@ export async function buildCatchUpIfDue(env: Env): Promise<void> {
   const at = now();
   const latest = await env.DB.prepare('SELECT built_at FROM catchups ORDER BY built_at DESC LIMIT 1').first<{ built_at: number }>();
   const from = await lastVisit(env);
-  // You haven't been in since the last one was built: it still covers the pile (until it is most of a day old).
-  if (latest && latest.built_at > from && at - latest.built_at < 20 * HOUR) return;
-  const morning = localHour(at, settings.timezone) === c.hour && (!latest || dayKey(latest.built_at, settings.timezone) !== dayKey(at, settings.timezone));
-  const away = c.afterBreak > 0 && at - from >= c.breakHours * HOUR && (!latest || at - latest.built_at >= c.breakHours * HOUR);
+  const hour = localHour(at, settings.timezone);
+  // The morning one always comes when its hour does. One you didn't use is rolled into it: the new
+  // one covers everything since your last visit, and building it closes the old one.
+  const morning = hour === c.hour && (!latest || at - latest.built_at >= HOUR);
+  // After a break: not overnight (before the morning hour), and not while an unused one still covers the pile.
+  const unused = !!latest && latest.built_at > from;
+  const away =
+    c.afterBreak > 0 &&
+    hour >= c.hour &&
+    !unused &&
+    at - from >= c.breakHours * HOUR &&
+    (!latest || at - latest.built_at >= c.breakHours * HOUR);
   if (!morning && !away) return;
   const n = await unreadSince(env, from);
   if ((morning && n >= c.minNew) || (away && n >= c.afterBreak)) await buildCatchUp(env, at);

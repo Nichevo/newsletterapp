@@ -846,6 +846,18 @@ function ReviewsSection({ settings, onSave }: { settings: AppSettings; onSave: (
                   ))}
                 </select>
               </div>
+              <div className="field" style={{ flex: 2, minWidth: 160 }}>
+                <label htmlFor="cu-zone">Time zone</label>
+                <select id="cu-zone" className="input" value={settings.timezone} onChange={(e) => void onSave({ timezone: e.target.value })}>
+                  {zones.map((z) => (
+                    <option key={z} value={z}>
+                      {z === deviceZone ? `${z} (this device)` : z}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="inline" style={{ flexWrap: 'wrap' }}>
               <div className="field" style={{ flex: 1, minWidth: 130 }}>
                 <label htmlFor="cu-min">When at least</label>
                 <select id="cu-min" className="input" value={cu.minNew} onChange={(e) => void saveCatchUp({ minNew: Number(e.target.value) })}>
