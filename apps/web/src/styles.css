@@ -5005,3 +5005,55 @@ a.chip { text-decoration: none; }
   font-size: 0.85em;
   color: var(--muted);
 }
+
+/* Catch-up Keep: pull an article out of its theme so Clear skips it. */
+.cu-heads__row,
+.cu-grey--mine {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cu-heads__t {
+  flex: 1;
+  min-width: 0;
+}
+
+.cu-grey--mine {
+  opacity: 1;
+  color: var(--quiet);
+}
+
+.cu-grey--mine > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.cu-keep {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--teal);
+  cursor: pointer;
+}
+
+.cu-keep[aria-pressed='true'] {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+}
+
+.cu-rows__row .cu-keep {
+  float: right;
+  margin: 0 0 4px 8px;
+}
+
+.cu-rows--mine {
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+}

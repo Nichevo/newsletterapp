@@ -326,6 +326,7 @@ export const api = {
   catchUpClear: (id: string, ids: string[], notInterested = false) =>
     post<{ cleared: number }>(`/api/catchup/${id}/clear`, { ids, notInterested, device: isPhone() }),
   catchUpUnclear: (id: string, ids: string[]) => post<{ restored: number }>(`/api/catchup/${id}/unclear`, { ids }),
+  catchUpKeep: (id: string, itemId: string, keep: boolean) => post<{ keptIds: string[] }>(`/api/catchup/${id}/keep`, { itemId, keep }),
   catchUpDone: (id: string) => post<{ doneAt: number }>(`/api/catchup/${id}/done`),
   catchUpRetry: (id: string) => post<{ status: string }>(`/api/catchup/${id}/retry`),
   catchUpUndone: (id: string) => post<{ doneAt: null }>(`/api/catchup/${id}/undone`),
