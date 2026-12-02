@@ -69,6 +69,8 @@ interface Pack {
   items: CatchUpItem[];
   /** Grouped by category: shown until the PC's themes arrive, and if it can't make them. */
   fallback: CatchUpTheme[];
+  /** Pulled out of their theme with Keep. */
+  kept?: string[];
 }
 
 interface Written {
@@ -315,6 +317,7 @@ async function loadCatchUp(env: Env, id: string, settings?: CatchUpSettings): Pr
     error: row.error,
     doneAt: row.done_at,
     goneIds: ids.filter((x) => !still.has(x)),
+    keptIds: pack.kept ?? [],
     cleared: row.cleared,
     notInterested: row.not_interested,
     startLevel: c.startLevel,
@@ -358,7 +361,8 @@ export async function catchUpBanner(env: Env, c: CatchUpSettings): Promise<Catch
     .first<{ id: string; pack: string; cleared: number; not_interested: number }>();
   if (!row) return null;
   const pack = parse<Pack>(row.pack, { items: [], fallback: [] });
-  const toSkim = pack.items.filter((i) => i.level !== 0 && i.level <= c.startLevel).length - row.cleared - row.not_interested;
+  const kept = new Set(pack.kept ?? []);
+  const toSkim = pack.items.filter((i) => i.level !== 0 && i.level <= c.startLevel && !kept.has(i.id)).length - row.cleared - row.not_interested;
   if (toSkim <= 0) return null;
   return { id: row.id, toSkim, kept: pack.items.length - toSkim - row.cleared - row.not_interested };
 }
@@ -570,13 +574,30 @@ export function registerCatchUp(app: App) {
     const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown; notInterested?: unknown; device?: unknown };
     const pack = parse<Pack>(row.pack, { items: [], fallback: [] });
     const inPack = new Set(pack.items.map((i) => i.id));
-    const ids = idList(body.ids).filter((id) => inPack.has(id));
+    const kept = new Set(pack.kept ?? []);
+    const ids = idList(body.ids).filter((id) => inPack.has(id) && !kept.has(id));
     const ni = body.notInterested === true;
     const n = await markRead(c.env, ids, ni ? 'not_interested' : 'catchup', deviceOf(c, body.device));
     await c.env.DB.prepare(`UPDATE catchups SET ${ni ? 'not_interested = not_interested' : 'cleared = cleared'} + ? WHERE id = ?`)
       .bind(n, row.id)
       .run();
     return c.json({ cleared: n });
+  });
+
+  /** Keep: pulls one article out of its theme so Clear skips it (it stays unread in the inbox), or puts it back. */
+  app.post('/api/catchup/:id/keep', async (c) => {
+    const row = await rowOf(c.env, c.req.param('id'));
+    if (!row) return c.json({ error: 'not found' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { itemId?: unknown; keep?: unknown };
+    const pack = parse<Pack>(row.pack, { items: [], fallback: [] });
+    const itemId = typeof body.itemId === 'string' ? body.itemId : '';
+    if (!pack.items.some((i) => i.id === itemId)) return c.json({ error: 'not in this catch-up' }, 404);
+    const kept = new Set(pack.kept ?? []);
+    if (body.keep === false) kept.delete(itemId);
+    else kept.add(itemId);
+    pack.kept = [...kept];
+    await c.env.DB.prepare('UPDATE catchups SET pack = ? WHERE id = ?').bind(JSON.stringify(pack), row.id).run();
+    return c.json({ keptIds: pack.kept });
   });
 
   /** Undo: puts back items this catch-up cleared (only those it marked read). */

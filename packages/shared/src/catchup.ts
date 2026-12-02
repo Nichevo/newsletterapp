@@ -95,6 +95,8 @@ export interface CatchUp {
   doneAt: number | null;
   /** Ids from the catch-up that are now read or gone (cleared here or elsewhere). */
   goneIds: string[];
+  /** Pulled out of their theme with Keep: Clear skips them and they stay unread in the inbox. */
+  keptIds: string[];
   /** Cleared from this catch-up, by how: themes and Clear all, or the Probably skip pile. */
   cleared: number;
   notInterested: number;

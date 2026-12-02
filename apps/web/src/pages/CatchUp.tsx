@@ -17,7 +17,8 @@ const KEEP_LABEL: Record<NonNullable<CatchUpItem['keep']>, string> = {
 };
 
 /** "2 Likely interesting", "1 from a story you follow": the kept-in-inbox line. */
-const KEEP_COUNT: Record<NonNullable<CatchUpItem['keep']> | 'deep', (n: number) => string> = {
+const KEEP_COUNT: Record<NonNullable<CatchUpItem['keep']> | 'deep' | 'mine', (n: number) => string> = {
+  mine: (n) => `${n} you kept`,
   followed: (n) => `${n} in ${n === 1 ? 'a story' : 'stories'} you follow`,
   likely: (n) => `${n} Likely interesting`,
   saved: (n) => `${n} saved ${n === 1 ? 'page' : 'pages'}`,
@@ -66,6 +67,8 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   const [tagNote, setTagNote] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
   const [picking, setPicking] = useState(false);
+  // Pulled out of their theme with Keep: Clear skips them and they stay unread in the inbox.
+  const [mine, setMine] = useState<Set<string>>(new Set());
 
   const load = useCallback(
     () =>
@@ -74,7 +77,10 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
         .then((r) => {
           setCu(r.latest);
           setList(r.list);
-          if (r.latest) setGone(new Set(r.latest.goneIds));
+          if (r.latest) {
+            setGone(new Set(r.latest.goneIds));
+            setMine(new Set(r.latest.keptIds ?? []));
+          }
           setLevel((l) => l ?? r.latest?.startLevel ?? 2);
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load the catch-up')),
@@ -108,11 +114,13 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   }, [toast]);
 
   const lv: CatchUpLevel = level ?? 2;
+  /** In today's skim pile: taken in at this level and not kept by you. */
+  const skims = (i: CatchUpItem) => takesIn(i, lv) && !mine.has(i.id);
   const byId = useMemo(() => new Map((cu?.items ?? []).map((i) => [i.id, i])), [cu]);
   const live = (cu?.items ?? []).filter((i) => !gone.has(i.id));
-  const inAtLevel = (cu?.items ?? []).filter((i) => takesIn(i, lv));
+  const inAtLevel = (cu?.items ?? []).filter(skims);
   const left = inAtLevel.filter((i) => !gone.has(i.id));
-  const kept = live.filter((i) => !takesIn(i, lv));
+  const kept = live.filter((i) => !skims(i));
   const skipPile = left.filter((i) => i.skip);
   // Settings > Reviews: clear the Probably skip pile as Not interested (teaches the app), or as plain read.
   const skipNi = cu?.skipPile !== false;
@@ -123,11 +131,31 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
     return cu.themes
       .map((t) => {
         const items = t.itemIds.map((id) => byId.get(id)).filter((i): i is CatchUpItem => !!i && !gone.has(i.id) && !i.skip);
-        return { ...t, clear: items.filter((i) => takesIn(i, lv)), grey: items.filter((i) => !takesIn(i, lv)) };
+        return { ...t, clear: items.filter(skims), grey: items.filter((i) => !skims(i)) };
       })
-      .filter((t) => t.clear.length > 0)
+      .filter((t) => t.clear.length > 0 || t.grey.some((i) => mine.has(i.id)))
       .sort((a, b) => Number(a.fromCategory) - Number(b.fromCategory) || b.clear.length - a.clear.length);
-  }, [cu, byId, gone, lv]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cu, byId, gone, lv, mine]);
+
+  /** Keep: pull one article out of its theme so Clear skips it, or put it back. */
+  async function keep(id: string, on: boolean) {
+    if (!cu) return;
+    const before = mine;
+    setMine((m) => {
+      const n = new Set(m);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+    try {
+      const r = await api.catchUpKeep(cu.id, id, on);
+      setMine(new Set(r.keptIds));
+    } catch (err) {
+      setMine(before);
+      setError(err instanceof Error ? err.message : 'Could not keep it');
+    }
+  }
 
   async function clear(ids: string[], label: string, notInterested = false) {
     if (!cu || ids.length === 0) return;
@@ -350,7 +378,7 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
 
   const keptWhy = new Map<keyof typeof KEEP_COUNT, number>();
   for (const i of kept) {
-    const why = i.keep ?? 'deep';
+    const why = mine.has(i.id) ? 'mine' : (i.keep ?? 'deep');
     keptWhy.set(why, (keptWhy.get(why) ?? 0) + 1);
   }
   const skipWhy = new Map<NonNullable<CatchUpItem['skip']>, number>();
@@ -447,7 +475,7 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
         <section className="rv-sec">
           <h2 className="rv-h">
             <span>Themes</span>
-            <small>Clear marks a whole theme read</small>
+            <small>Keep the few worth reading, then Clear marks the rest read</small>
           </h2>
           {themes.map((t) => {
             const isOpen = open.has(t.id);
@@ -473,16 +501,28 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
                     ))}
                     <ul className="cu-heads">
                       {loose.slice(0, 3).map((i) => (
-                        <li key={i.id}>
-                          {i.subject}
-                          {i.sourceName && <span> · {i.sourceName}</span>}
+                        <li key={i.id} className="cu-heads__row">
+                          <span className="cu-heads__t">
+                            {i.subject}
+                            {i.sourceName && <span> · {i.sourceName}</span>}
+                          </span>
+                          <button className="cu-keep" aria-pressed={false} title="Keep it to read: Clear skips it and it stays in your inbox" onClick={() => void keep(i.id, true)}>
+                            Keep
+                          </button>
                         </li>
                       ))}
                       {loose.length > 3 && <li className="cu-more">+{loose.length - 3} more</li>}
                     </ul>
                     {t.grey.map((i) => (
-                      <div key={i.id} className="cu-grey">
-                        {i.subject} · {i.keep ? `${KEEP_LABEL[i.keep]}, ` : ''}in your inbox, not cleared
+                      <div key={i.id} className={mine.has(i.id) ? 'cu-grey cu-grey--mine' : 'cu-grey'}>
+                        <span>
+                          {i.subject} · {mine.has(i.id) ? 'kept by you, ' : i.keep ? `${KEEP_LABEL[i.keep]}, ` : ''}in your inbox, not cleared
+                        </span>
+                        {mine.has(i.id) && (
+                          <button className="cu-keep" aria-pressed={true} title="Put it back in the theme so Clear takes it" onClick={() => void keep(i.id, false)}>
+                            Kept
+                          </button>
+                        )}
                       </div>
                     ))}
                   </>
@@ -490,22 +530,34 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
                 {isOpen && (
                   <ul className="cu-rows">
                     {[...t.clear, ...t.grey].map((i) => (
-                      <li key={i.id} className={takesIn(i, lv) ? '' : 'cu-rows--grey'}>
+                      <li key={i.id} className={skims(i) ? 'cu-rows__row' : mine.has(i.id) ? 'cu-rows__row cu-rows--mine' : 'cu-rows__row cu-rows--grey'}>
+                        {(skims(i) || mine.has(i.id)) && (
+                          <button
+                            className="cu-keep"
+                            aria-pressed={mine.has(i.id)}
+                            title={mine.has(i.id) ? 'Put it back in the theme so Clear takes it' : 'Keep it to read: Clear skips it and it stays in your inbox'}
+                            onClick={() => void keep(i.id, !mine.has(i.id))}
+                          >
+                            {mine.has(i.id) ? 'Kept' : 'Keep'}
+                          </button>
+                        )}
                         <Link to={`/item/${i.id}`}>{i.subject}</Link>
                         {i.line && <p>{i.line}</p>}
                         <span className="cu-rows__meta">
                           {i.sourceName ?? ''} · {shortTime(i.receivedAt)}
                           {i.storyTitle ? ` · ${i.storyTitle}` : ''}
-                          {!takesIn(i, lv) && ` · stays in your inbox${i.keep ? ` (${KEEP_LABEL[i.keep]})` : ''}`}
+                          {!skims(i) && ` · stays in your inbox${mine.has(i.id) ? ' (kept by you)' : i.keep ? ` (${KEEP_LABEL[i.keep]})` : ''}`}
                         </span>
                       </li>
                     ))}
                   </ul>
                 )}
                 <div className="cu-theme__acts">
-                  <button className="btn btn--small" disabled={busy} onClick={() => void clear(t.clear.map((i) => i.id), `${plural(t.clear.length, 'item')} cleared from ${t.name}`)}>
-                    Clear {t.clear.length}
-                  </button>
+                  {t.clear.length > 0 && (
+                    <button className="btn btn--small" disabled={busy} onClick={() => void clear(t.clear.map((i) => i.id), `${plural(t.clear.length, 'item')} cleared from ${t.name}`)}>
+                      Clear {t.clear.length}
+                    </button>
+                  )}
                   <button
                     className="btn btn--ghost btn--small"
                     onClick={() => setOpen((o) => (o.has(t.id) ? new Set([...o].filter((x) => x !== t.id)) : new Set([...o, t.id])))}

@@ -126,7 +126,7 @@ export const HELP = {
   ]),
   catchUp: h('Morning catch-up', [
     'A start-of-day review of what came in since your last visit (the last time you marked anything read), for the items you would only skim. It shows in Review > Day, with a banner at the top of the inbox.',
-    'Items you are likely to read stay in the inbox and show greyed: stories you follow, Likely interesting, saved pages, and (except on Deep) sources you often read in full. The rest is grouped into themes your PC makes, falling back to your categories, with a short overview. Clear marks a whole theme read, with Undo.',
+    'Items you are likely to read stay in the inbox and show greyed: stories you follow, Likely interesting, saved pages, and (except on Deep) sources you often read in full. The rest is grouped into themes your PC makes, falling back to your categories, with a short overview. Clear marks a whole theme read, with Undo. Tap Keep on an article first to pull it out: Clear skips it and it stays unread in your inbox.',
     'Items cleared here count as skipped, not read, in Source value and your reading statistics.',
   ]),
   catchUpWhen: h('When it is built', [
