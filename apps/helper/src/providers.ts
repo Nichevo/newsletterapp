@@ -2,6 +2,8 @@ import type { ModelRef } from '@newsletterapp/shared';
 import type { LocalConfig } from './config';
 import { OUTPUT_SCHEMA } from './text';
 import { contextTokens, pcLimits } from './limits';
+import { logCall } from './activity';
+import { powerMeter } from './system';
 
 /**
  * One way of running a model. The app decides which model to use (the
@@ -21,6 +23,13 @@ export interface CompleteOptions {
   json?: boolean;
   /** With json: the JSON schema to hold the model to, instead of the summary's. */
   schema?: object;
+  /** Filled in by the provider with the token counts it reports, for the activity log. */
+  usage?: Usage;
+}
+
+export interface Usage {
+  promptTokens?: number;
+  outputTokens?: number;
 }
 
 const TIMEOUT_MS = 5 * 60_000;
@@ -52,7 +61,7 @@ export function ollama(baseUrl: string): Provider {
     },
     async complete(model, system, user, opts) {
       const json = opts?.json !== false;
-      const r = await postJson<{ message?: { content?: string } }>(`${baseUrl}/api/chat`, {
+      const r = await postJson<{ message?: { content?: string }; prompt_eval_count?: number; eval_count?: number }>(`${baseUrl}/api/chat`, {
         model,
         stream: false,
         ...(json ? { format: opts?.schema ?? OUTPUT_SCHEMA } : {}),
@@ -62,6 +71,7 @@ export function ollama(baseUrl: string): Provider {
           { role: 'user', content: user },
         ],
       });
+      if (opts?.usage) Object.assign(opts.usage, { promptTokens: r.prompt_eval_count, outputTokens: r.eval_count });
       return r.message?.content ?? '';
     },
   };
@@ -78,7 +88,7 @@ export function openaiCompatible(name: string, baseUrl: string, apiKey?: string)
     },
     async complete(model, system, user, opts) {
       const json = opts?.json !== false;
-      const r = await postJson<{ choices?: { message?: { content?: string } }[] }>(
+      const r = await postJson<{ choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } }>(
         `${base}/chat/completions`,
         {
           model,
@@ -91,6 +101,7 @@ export function openaiCompatible(name: string, baseUrl: string, apiKey?: string)
         },
         headers,
       );
+      if (opts?.usage) Object.assign(opts.usage, { promptTokens: r.usage?.prompt_tokens, outputTokens: r.usage?.completion_tokens });
       return r.choices?.[0]?.message?.content ?? '';
     },
   };
@@ -105,12 +116,13 @@ export function anthropic(apiKey: string): Provider {
       const r = await getJson<{ data: { id: string }[] }>('https://api.anthropic.com/v1/models', headers);
       return r.data.map((m) => ({ name: m.id }));
     },
-    async complete(model, system, user) {
-      const r = await postJson<{ content?: { type: string; text?: string }[] }>(
+    async complete(model, system, user, opts) {
+      const r = await postJson<{ content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } }>(
         'https://api.anthropic.com/v1/messages',
         { model, max_tokens: 4096, temperature: 0.2, system, messages: [{ role: 'user', content: user }] },
         headers,
       );
+      if (opts?.usage) Object.assign(opts.usage, { promptTokens: r.usage?.input_tokens, outputTokens: r.usage?.output_tokens });
       return (r.content ?? []).map((b) => b.text ?? '').join('');
     },
   };
@@ -119,7 +131,29 @@ export function anthropic(apiKey: string): Provider {
 export function providersFrom(cfg: LocalConfig): Provider[] {
   const list = [ollama(cfg.ollamaUrl), ...cfg.openaiCompatible.map((p) => openaiCompatible(p.name, p.baseUrl, p.apiKey))];
   if (cfg.anthropicApiKey) list.push(anthropic(cfg.anthropicApiKey));
-  return list;
+  return list.map(logged);
+}
+
+/** Writes every model call to the AI activity log, whoever makes it. */
+function logged(p: Provider): Provider {
+  return {
+    ...p,
+    async complete(model, system, user, opts) {
+      const usage: Usage = {};
+      const started = Date.now();
+      const meter = powerMeter();
+      const base = { provider: p.name, model, started, inputChars: system.length + user.length };
+      try {
+        const reply = await p.complete(model, system, user, { ...opts, usage });
+        logCall({ ...base, ended: Date.now(), ok: true, watts: meter.stop(), promptTokens: usage.promptTokens, outputTokens: usage.outputTokens, outputChars: reply.length });
+        if (opts?.usage) Object.assign(opts.usage, usage);
+        return reply;
+      } catch (err) {
+        logCall({ ...base, ended: Date.now(), ok: false, error: err instanceof Error ? err.message : String(err), watts: meter.stop(), outputChars: 0 });
+        throw err;
+      }
+    },
+  };
 }
 
 export const findProvider = (providers: Provider[], ref: ModelRef) => providers.find((p) => p.name === ref.provider);

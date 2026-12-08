@@ -34,19 +34,34 @@ function nvidiaSmi(): Promise<Pick<HelperLoad, 'gpuPercent' | 'vramUsedMb' | 'vr
  * stop() returns the average in watts, or undefined without nvidia-smi.
  */
 export function powerMeter(everyMs = 2000): { stop: () => number | undefined } {
+  // Meters running at the same time (a model call inside a timed job) share one
+  // nvidia-smi sampler, so measuring twice doesn't start twice the processes.
   const samples: number[] = [];
-  const sample = () =>
-    void nvidiaSmi().then(({ gpuWatts }) => {
-      if (gpuWatts !== undefined) samples.push(gpuWatts);
-    });
-  sample();
-  const timer = setInterval(sample, everyMs);
+  meters.add(samples);
+  if (lastWatts && Date.now() - lastWatts.at < everyMs) samples.push(lastWatts.watts);
+  else sampleGpu();
+  sampler ??= setInterval(sampleGpu, everyMs);
   return {
     stop() {
-      clearInterval(timer);
+      meters.delete(samples);
+      if (meters.size === 0 && sampler) {
+        clearInterval(sampler);
+        sampler = undefined;
+      }
       return samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : undefined;
     },
   };
+}
+
+const meters = new Set<number[]>();
+let sampler: ReturnType<typeof setInterval> | undefined;
+let lastWatts: { at: number; watts: number } | undefined;
+function sampleGpu(): void {
+  void nvidiaSmi().then(({ gpuWatts }) => {
+    if (gpuWatts === undefined) return;
+    lastWatts = { at: Date.now(), watts: gpuWatts };
+    for (const m of meters) m.push(gpuWatts);
+  });
 }
 
 /** CPU since the last call, RAM now, and the GPU if nvidia-smi is available. */
