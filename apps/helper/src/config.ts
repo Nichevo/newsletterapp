@@ -22,6 +22,10 @@ export interface LocalConfig {
   braveApiKey?: string;
   /** Ollama embedding model for related reading and Likely interesting; null when switched off ("off" in the file). */
   embedModel: string | null;
+  /** The AI activity log in ai-activity\ ("activityLog": false turns it off). */
+  activityLog: boolean;
+  /** Days of activity log files kept. */
+  activityLogDays: number;
 }
 
 /** %LOCALAPPDATA%\NewsletterHelper on Windows, ~/.newsletter-helper elsewhere. */
@@ -56,6 +60,8 @@ export function loadConfig(): LocalConfig {
     browserPath: raw.browserPath,
     braveApiKey: typeof raw.braveApiKey === 'string' && raw.braveApiKey.trim() ? raw.braveApiKey.trim() : undefined,
     embedModel: embedModel(raw.embedModel),
+    activityLog: raw.activityLog !== false,
+    activityLogDays: typeof raw.activityLogDays === 'number' && raw.activityLogDays > 0 ? raw.activityLogDays : 30,
   };
 }
 

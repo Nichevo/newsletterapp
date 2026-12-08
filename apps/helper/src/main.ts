@@ -16,6 +16,7 @@ import { runCatchUp } from './catchup';
 import { runSuggestions } from './suggest';
 import { findProvider, providersFrom, type Provider } from './providers';
 import { currentLoad, powerMeter } from './system';
+import { activityItem, asActivity, configureActivity } from './activity';
 import {
   articleText,
   citeCandidates,
@@ -51,6 +52,7 @@ import { maxChars, updateLimits } from './limits';
 // outbound requests.
 
 const cfg = loadConfig();
+configureActivity({ enabled: cfg.activityLog, keepDays: cfg.activityLogDays });
 const app = new AppClient(cfg);
 // A bot check passed in the window on the PC: the app fetches what was waiting from those sites.
 whenPassed((sites) => {
@@ -225,7 +227,11 @@ Only use URLs that appear in the search results.`;
 const stripThinking = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
 /** Answers waiting highlight asks with the first switched-on model. Never throws. */
-async function answerAsks(models: ModelRef[] = currentModels): Promise<void> {
+function answerAsks(models: ModelRef[] = currentModels): Promise<void> {
+  return asActivity('ask', () => answerAsksNow(models));
+}
+
+async function answerAsksNow(models: ModelRef[]): Promise<void> {
   const model = (models.length ? models : currentModels).find((m) => findProvider(providers, m));
   if (!model) return;
   try {
@@ -237,6 +243,7 @@ async function answerAsks(models: ModelRef[] = currentModels): Promise<void> {
         const provider = findProvider(providers, ref)!;
         const base = { askId: job.askId, provider: ref.provider, model: ref.name };
         doing(`question "${job.quote.slice(0, 50)}"`);
+        activityItem({ itemId: job.itemId, title: job.subject, source: job.sourceName ?? job.fromName });
         log(`question "${job.quote.slice(0, 50)}": ${job.lookups && job.lookups !== 'none' ? `looking up (${job.lookups}) first` : 'no lookups'}`);
         const lookups =
           job.lookups && job.lookups !== 'none' ? await withinTime(askLookups(job, cfg), LOOKUP_LIMIT_MS, 'lookups').catch(lookupFailed) : NO_LOOKUPS;
@@ -304,6 +311,7 @@ async function summariseQueue(config: HelperConfig) {
     if (i > 0) await checkAsks();
     // When the app splits the work between models it names one per job; otherwise use the first.
     doing(`summarising "${job.subject.slice(0, 60)}"`);
+    activityItem({ itemId: job.itemId, title: job.subject, source: job.sourceName ?? job.fromName });
     const model = job.model && findProvider(providers, job.model) ? job.model : first;
     const provider = findProvider(providers, model)!;
     const base = { itemId: job.itemId, provider: model.provider, model: model.name, promptId: job.promptId, promptVersion: job.promptVersion };
@@ -356,6 +364,7 @@ async function storyNotes(config: HelperConfig) {
     for (const job of jobs) {
       await checkAsks();
       doing(`story note for ${job.itemId}`);
+      activityItem({ itemId: job.itemId });
       const base = { itemId: job.itemId, provider: model.provider, model: model.name };
       try {
         const { reply, seconds, watts } = await runText(provider, model.name, job.prompt, job.text, false);
@@ -390,6 +399,7 @@ async function keySentences(config: HelperConfig) {
       const base = { itemId: job.itemId, provider: model.provider, model: model.name };
       const title = job.subject.slice(0, 60);
       doing(`key sentences for "${title}"`);
+      activityItem({ itemId: job.itemId, title: job.subject, source: job.sourceName });
       const split = splitArticle(articleText(job));
       const skipped = skipReason(job, split);
       if (skipped) {
@@ -472,6 +482,7 @@ async function studiesAndLinks(config: HelperConfig) {
         let studies: ReturnType<typeof parseRefsReply> = [];
         if (cands.length) {
           doing(`studies in "${title}"`);
+          activityItem({ itemId: job.itemId, title: job.subject, source: job.sourceName });
           const user = [`Title: ${job.subject}`, `From: ${job.sourceName ?? 'unknown'}`, '', refsPromptText(cands).slice(0, maxChars(cfg.maxChars))].join('\n');
           const started = performance.now();
           const meter = powerMeter();
@@ -541,6 +552,7 @@ async function runTrial(trialId: string) {
     const results: TrialResultInput[] = [];
     for (const item of trial.items) {
       doing(`test run: ${ref.name} on ${item.itemId}`);
+      activityItem({ itemId: item.itemId, title: item.subject, source: item.sourceName ?? item.fromName });
       if (!provider) {
         results.push({ itemId: item.itemId, provider: ref.provider, model: ref.name, seconds: 0, error: `${ref.provider} is not set up on this PC` });
         continue;
@@ -599,33 +611,33 @@ async function tick(): Promise<number> {
   if (config.asksWaiting && !config.paused) await answerAsks(config.models);
   lastPeek = Date.now();
   doing('test run');
-  if (config.trialId) await runTrial(config.trialId);
+  if (config.trialId) await asActivity('test_run', () => runTrial(config.trialId!));
   // Find a way to follow: someone is waiting for this one too.
-  await runFollow(config, app, cfg, providers, doing).catch(failed('find a way to follow'));
+  await asActivity('follow', () => runFollow(config, app, cfg, providers, doing)).catch(failed('find a way to follow'));
   // Fetch problems must not hold up the summaries.
   doing('fetching feeds and pages');
   await fetchQueue(config).catch(failed('fetch jobs'));
   doing('summarising');
-  await summariseQueue(config);
+  await asActivity('summary', () => summariseQueue(config));
   // Embeddings after summaries, since they're made from the summary.
   doing('embedding items');
   await embeddings.run(config, checkAsks).catch(failed('embeddings'));
   // Story notes after embeddings, since items join stories once they're embedded.
   doing('story notes');
-  await storyNotes(config).catch(failed('story notes'));
+  await asActivity('story_note', () => storyNotes(config)).catch(failed('story notes'));
   // Morning catch-up next, since you may be waiting on it: themes from the embeddings, then one model call to name them.
   doing('morning catch-up');
-  await runCatchUp(config, app, providers, embeddings, doing).catch(failed('catch-up'));
+  await asActivity('catch_up', () => runCatchUp(config, app, providers, embeddings, doing)).catch(failed('catch-up'));
   // Key sentences after the summaries: they're only for articles already summarised.
   doing('key sentences');
-  await keySentences(config).catch(failed('key sentences'));
-  await studiesAndLinks(config).catch(failed('studies'));
+  await asActivity('key_sentences', () => keySentences(config)).catch(failed('key sentences'));
+  await asActivity('studies', () => studiesAndLinks(config)).catch(failed('studies'));
   // Weekly and monthly reviews: a few model calls and web searches, once a week.
   doing('reviews');
-  await runReview(config, app, cfg, providers, doing).catch(failed('review'));
+  await asActivity('review', () => runReview(config, app, cfg, providers, doing)).catch(failed('review'));
   // Feed suggestions last: weekly, and the least urgent.
   doing('feed suggestions');
-  await runSuggestions(config, app, cfg, embeddings, checkAsks).catch(failed('feed suggestions'));
+  await asActivity('suggest', () => runSuggestions(config, app, cfg, embeddings, checkAsks)).catch(failed('feed suggestions'));
   doing('waiting for the next round');
   return config.pollSeconds;
 }

@@ -101,6 +101,10 @@ The helper signs in with a Cloudflare Access **service token**. Set it up once:
 
 The helper keeps its config and log in `%LOCALAPPDATA%\NewsletterHelper` and updates itself when `HELPER_VERSION` in `packages/shared` changes; bump it with every helper change. For local testing against `wrangler dev`, run it with `HELPER_DEV=1 HELPER_CONFIG=path/to/config.json`.
 
+### AI activity log on the PC
+
+For other tools on the PC, the helper writes one JSON line per model call (summaries, asks, story notes, key sentences, studies, catch-up, reviews, find a way to follow, feed suggestions, test runs, embedding batches) to `%LOCALAPPDATA%\NewsletterHelper\ai-activity\ai-activity-YYYY-MM-DD.jsonl`, one file per local day, kept 30 days. Each line has `v` (format version, 1), `ts` and `start` (ISO UTC), `host`, `helper`, `kind`, `provider`, `model`, `ok`, `error`, `seconds`, `gpu_watts`, `energy_wh`, `prompt_tokens`, `output_tokens`, `input_chars`, `output_chars`, `items`, `item_id`, `title` and `source`. No prompts, article text or keys. Fields may be added; existing ones keep their meaning unless `v` goes up. In `config.json`, `"activityLog": false` turns it off and `"activityLogDays": 90` keeps more days. The code is in `apps/helper/src/activity.ts`; model calls are logged where providers are made (`providers.ts`) and embeddings in `embed.ts`.
+
 ## Feeds and websites
 
 **Add** takes any address: a site, a blog or a feed. The Worker finds the feed (the page's `<link rel="alternate">`, then the usual `/feed`, `/rss`, `/atom.xml` paths) and shows its latest posts. If there is no feed, it offers to watch the page for new article links instead. **Import from Feedly** takes an OPML export; folders are kept, and become categories when the names match.

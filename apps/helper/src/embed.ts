@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import type { AppClient } from './app';
 import { dataDir, type LocalConfig } from './config';
 import { log } from './log';
+import { logCall } from './activity';
+import { powerMeter } from './system';
 
 // Embeddings for related reading and Likely interesting. Each item's subject,
 // summary and topics go through a small local embedding model in Ollama; the
@@ -163,9 +165,18 @@ export class Embeddings {
   private async embed(texts: string[]): Promise<Float32Array[]> {
     // nomic-embed-text expects a task prefix.
     const input = /nomic/i.test(this.model ?? '') ? texts.map((t) => `search_document: ${t}`) : texts;
-    const r = await this.post<{ embeddings?: number[][] }>('/api/embed', { model: this.model, input, truncate: true });
-    if (!Array.isArray(r.embeddings) || r.embeddings.length !== texts.length) throw new Error('embedding reply had the wrong shape');
-    return r.embeddings.map(normalise);
+    const started = Date.now();
+    const meter = powerMeter();
+    const base = { kind: 'embed' as const, provider: 'ollama', model: this.model ?? '', started, inputChars: input.reduce((a, t) => a + t.length, 0), outputChars: 0, items: texts.length };
+    try {
+      const r = await this.post<{ embeddings?: number[][]; prompt_eval_count?: number }>('/api/embed', { model: this.model, input, truncate: true });
+      if (!Array.isArray(r.embeddings) || r.embeddings.length !== texts.length) throw new Error('embedding reply had the wrong shape');
+      logCall({ ...base, ended: Date.now(), ok: true, watts: meter.stop(), promptTokens: r.prompt_eval_count });
+      return r.embeddings.map(normalise);
+    } catch (err) {
+      logCall({ ...base, ended: Date.now(), ok: false, error: err instanceof Error ? err.message : String(err), watts: meter.stop() });
+      throw err;
+    }
   }
 
   /** The closest older items, most similar first. */
