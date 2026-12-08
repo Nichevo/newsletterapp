@@ -192,8 +192,11 @@ export const api = {
     cursor?: string | null;
     /** Include each row's key sentences. */
     keys?: boolean;
+    /** Page size (server default 50, at most 200). */
+    limit?: number;
   }) => {
     const q = new URLSearchParams({ view: params.view, sort: params.sort });
+    if (params.limit) q.set('limit', String(params.limit));
     if (params.keys) q.set('keys', '1');
     if (params.kind) q.set('kind', params.kind);
     if (params.source) q.set('source', params.source);

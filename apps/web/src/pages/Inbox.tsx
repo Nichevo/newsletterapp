@@ -16,6 +16,10 @@ import { getSwipeReadSide, setViewOptions } from '../prefs';
 import { todayLabel } from '../format';
 import { IconPlus, IconRefresh, IconSearch, IconSparkle } from '../icons';
 import { AlertsButton } from '../components/AlertsButton';
+import { TrialViewBar, TrialViews, getTrialView, setTrialView, type TrialActions, type TrialView } from '../components/TrialViews';
+
+/** Trial views show this many at once (the list pages 50 at a time). */
+const TRIAL_PAGE = 150;
 
 const VIEWS: ItemView[] = ['inbox', 'unread', 'saved', 'interesting', 'likely', 'unlikely', 'adverts', 'archived'];
 
@@ -147,13 +151,25 @@ export function InboxPage({
   const viewOpts = useViewOptions();
   const density = useDensity();
   const wantKeys = viewOpts.inboxKeys && keysShown() && density !== 'compact';
+  // Trial views (Web, Lines, Front page...): inbox only, chosen on this device. They load more at once, with key sentences.
+  const [trialPick, setTrialPick] = useState<TrialView>(() => (mode === 'inbox' ? getTrialView() : 'list'));
+  const trial: TrialView = mode === 'inbox' ? trialPick : 'list';
+  function chooseTrial(v: TrialView) {
+    setTrialView(v);
+    setTrialPick(v);
+  }
 
   const load = useCallback(
     async (append: boolean) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.listItems({ ...filters, cursor: append ? cursor : null, keys: wantKeys });
+        const res = await api.listItems({
+          ...filters,
+          cursor: append ? cursor : null,
+          keys: wantKeys || trial !== 'list',
+          limit: trial !== 'list' ? TRIAL_PAGE : undefined,
+        });
         setItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setCursor(res.nextCursor);
         if (!append) setListCounts(res.counts ?? null);
@@ -164,14 +180,14 @@ export function InboxPage({
         setLoading(false);
       }
     },
-    [filters, cursor, wantKeys],
+    [filters, cursor, wantKeys, trial],
   );
 
   useEffect(() => {
     saveFilters(mode, filters);
     void load(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, wantKeys]);
+  }, [filters, wantKeys, trial === 'list']);
 
   useEffect(() => {
     if (searchParams.has('source') || searchParams.has('kind')) setSearchParams({}, { replace: true });
@@ -296,14 +312,19 @@ export function InboxPage({
   const rows = useMemo(() => groupSameNews(items, me.groupSameNews), [items, me.groupSameNews]);
 
   /** Marks a whole same-news group read, with Undo. */
-  async function markGroupRead(group: ItemSummary[]) {
+  function markGroupRead(group: ItemSummary[]) {
+    return markManyRead(group, () => api.event(group[0]!.id, { type: 'story_link', device: isPhone() }));
+  }
+
+  /** Marks these items read together, with Undo (trial views' group buttons and same-news groups). */
+  async function markManyRead(group: ItemSummary[], after?: () => void) {
     const ids = group.filter((i) => !i.readAt).map((i) => i.id);
     if (!ids.length) return;
     const at = Date.now();
     setItems((prev) => prev.map((i) => (ids.includes(i.id) ? { ...i, readAt: at } : i)));
     try {
       await api.bulkRead({ ids, action: 'read' });
-      api.event(group[0]!.id, { type: 'story_link', device: isPhone() });
+      after?.();
       onChanged();
       showToast(`Marked ${ids.length} read`, () => {
         setToast(null);
@@ -318,6 +339,14 @@ export function InboxPage({
       setError(err instanceof Error ? err.message : 'Action failed');
     }
   }
+
+  const trialActions: TrialActions = {
+    read: (i) => void markRead(i),
+    unread: (i) => void markUnread(i),
+    notInterested: (i) => void markNotInterested(i),
+    save: (i) => void toggleSave(i),
+    readMany: (list) => void markManyRead(list),
+  };
 
   const readSide = getSwipeReadSide();
   // On an item already read, the read swipe flips to Mark unread.
@@ -409,7 +438,7 @@ export function InboxPage({
   const unreadLoaded = items.filter((i) => !i.readAt).length;
 
   return (
-    <div className="page">
+    <div className={trial === 'list' ? 'page' : 'page page--wide'}>
       <header className="topbar topbar--inbox">
         <div className="topbar__titles">
           <span className="topbar__eyebrow">{eyebrow}</span>
@@ -461,6 +490,8 @@ export function InboxPage({
         saved={mode === 'inbox' ? (savedFilters ?? undefined) : undefined}
         onSaved={mode === 'inbox' && savedFilters ? (list) => void storeFilters(list) : undefined}
       />
+
+      {mode === 'inbox' && <TrialViewBar view={trial} onChange={chooseTrial} />}
 
       {mode === 'inbox' && counts.status.banner && counts.status.open > 0 && counts.status.top && (
         <Link to="/status" className={`notice notice--status notice--${counts.status.level}`}>
@@ -564,8 +595,10 @@ export function InboxPage({
 
       {error && <div className="error">{error}</div>}
 
-      <div className="list">
-        {rows.map(({ item, others }) => {
+      {trial !== 'list' && items.length > 0 && <TrialViews view={trial} items={items} actions={trialActions} />}
+
+      <div className="list" hidden={trial !== 'list'}>
+        {trial === 'list' && rows.map(({ item, others }) => {
           const row = (i: ItemSummary, nested = false, group?: RowGroup) => (
             <ItemRow
               key={i.id}
