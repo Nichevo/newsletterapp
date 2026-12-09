@@ -295,7 +295,7 @@ export async function storeEntries(env: Env, source: SourceRow, entries: FeedEnt
   const cap = source.daily_cap ?? DEFAULT_DAILY_CAP;
   const today = take.length && cap > 0
     ? ((
-        await env.DB.prepare('SELECT COUNT(*) AS n FROM items INDEXED BY items_source WHERE source_id = ? AND created_at >= ?')
+        await env.DB.prepare('SELECT COUNT(*) AS n FROM items INDEXED BY items_source_created WHERE source_id = ? AND created_at >= ?')
           .bind(source.id, t - 86_400_000)
           .first<{ n: number }>()
       )?.n ?? 0)

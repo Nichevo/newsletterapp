@@ -167,6 +167,12 @@ const VIEW_WHERE: Record<ItemView, string> = {
   archived: "items.status = 'archived' AND items.sponsored IS NOT 2",
 };
 
+/**
+ * Views with their own small partial index: without the hint D1 (no ANALYZE stats)
+ * walks the whole inbox for them.
+ */
+const VIEW_INDEX: Partial<Record<ItemView, string>> = { likely: 'items_likely', unlikely: 'items_unlikely', adverts: 'items_adverts' };
+
 async function loadItem(env: Env, id: string): Promise<ItemSummary | null> {
   const row = await env.DB.prepare(`${ITEM_SELECT} WHERE items.id = ?`)
     .bind(id)
@@ -250,6 +256,9 @@ app.get('/api/items', async (c) => {
   const limit = Math.min(Number(c.req.query('limit') ?? 50) || 50, 200);
   const cursor = c.req.query('cursor');
   if (!(view in VIEW_WHERE)) return c.json({ error: 'bad view' }, 400);
+  // The Top sort walks items_top (migration 0055) in order; picked sources are fewer rows through items_source.
+  const index = VIEW_INDEX[view] ?? (sort === 'top' && sourceId && parseFilterSet(sourceId).include.length ? 'items_source' : null);
+  const fromItems = index ? `FROM items INDEXED BY ${index} LEFT JOIN` : 'FROM items LEFT JOIN';
 
   const where: string[] = [VIEW_WHERE[view]];
   const binds: unknown[] = [];
@@ -262,7 +271,7 @@ app.get('/api/items', async (c) => {
   // (the unfiltered totals come from /api/counts) and only on the first page.
   const countSql =
     !cursor && (sourceId || kind || category || view === 'interesting' || view === 'likely' || view === 'unlikely' || view === 'adverts')
-      ? `SELECT COUNT(*) AS shown, SUM(items.read_at IS NULL) AS unread FROM items LEFT JOIN sources ON sources.id = items.source_id WHERE ${where.join(' AND ')}`
+      ? `SELECT COUNT(*) AS shown, SUM(items.read_at IS NULL) AS unread ${VIEW_INDEX[view] ? `FROM items INDEXED BY ${VIEW_INDEX[view]} LEFT JOIN` : 'FROM items LEFT JOIN'} sources ON sources.id = items.source_id WHERE ${where.join(' AND ')}`
       : null;
   const countBinds = [...binds];
   const sourcesSql =
@@ -298,7 +307,7 @@ app.get('/api/items', async (c) => {
       ? 'COALESCE(items.score, 0) DESC, items.received_at DESC, items.id DESC'
       : `items.received_at ${order}, items.id ${order}`;
   const [rows, settings, counted, catSources] = await Promise.all([
-    c.env.DB.prepare(`${ITEM_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${orderBy} LIMIT ?`)
+    c.env.DB.prepare(`${ITEM_SELECT.replace('FROM items LEFT JOIN', fromItems)} WHERE ${where.join(' AND ')} ORDER BY ${orderBy} LIMIT ?`)
       .bind(...binds, limit + 1)
       .all<ItemSelectRow>(),
     loadSettings(c.env),
@@ -788,16 +797,15 @@ app.post('/api/items/:id/:action', async (c) => {
 // ---------- Counts for badges ----------
 
 app.get('/api/counts', async (c) => {
-  // Inbox and unread in one pass over the inbox_read index (index only, no table reads).
+  // Inbox, unread, saved and interesting come from item_counts (migration 0055), kept up to date
+  // by triggers: one row read instead of every inbox row on each load.
   const row = await c.env.DB.prepare(
-    `SELECT inbox.n AS inbox, COALESCE(inbox.unread, 0) AS unread,
-       (SELECT COUNT(*) FROM items INDEXED BY items_saved WHERE saved_at IS NOT NULL AND status != 'dropped') AS saved,
-       (SELECT COUNT(*) FROM items INDEXED BY items_interesting WHERE interesting_at IS NOT NULL AND status != 'dropped') AS interesting,
+    `SELECT item_counts.inbox, item_counts.unread, item_counts.saved, item_counts.interesting,
        (SELECT COUNT(*) FROM senders WHERE status = 'pending') AS pendingSenders,
        (SELECT value FROM settings WHERE key = 'status_summary') AS status,
        (SELECT value FROM settings WHERE key = 'security_summary') AS security,
        (SELECT value FROM settings WHERE key = 'problems_summary') AS problems
-     FROM (SELECT COUNT(*) AS n, SUM(read_at IS NULL) AS unread FROM items INDEXED BY items_inbox_read WHERE status = 'inbox') AS inbox`,
+     FROM item_counts WHERE id = 1`,
   ).first<{ inbox: number; unread: number; saved: number; interesting: number; pendingSenders: number; status: string | null; security: string | null; problems: string | null }>();
   // The System status and Security alerts summaries ride along: the inbox's Status and shield buttons and their banners.
   const counts: Counts = row

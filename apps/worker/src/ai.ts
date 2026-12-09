@@ -626,7 +626,7 @@ export function registerAi(app: App) {
               WHERE items.id IN (${queueCandidatesSql(settings.aiByKind)}) AND items.ai_status = 'pending' AND ${eligibleSql(settings.aiByKind, settings.aiOffCategories)}) AS waiting,
            (SELECT COUNT(*) FROM items INDEXED BY items_ai_queue WHERE items.ai_status = 'working' AND items.status = 'inbox') AS working,
            (SELECT COUNT(*) FROM items INDEXED BY items_ai_queue WHERE items.ai_status = 'failed' AND items.status = 'inbox') AS failed,
-           (SELECT COUNT(*) FROM items INDEXED BY items_ai_queue WHERE items.ai_status = 'done') AS done`,
+           (SELECT ai_done FROM item_counts WHERE id = 1) AS done`,
       ).first<{ waiting: number | null; working: number | null; failed: number | null; done: number | null }>(),
       c.env.DB.prepare('SELECT COUNT(*) AS runs, SUM(ok = 0) AS failures, AVG(CASE WHEN ok = 1 THEN seconds END) AS avg FROM ai_runs WHERE at > ?')
         .bind(day)
