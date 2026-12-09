@@ -186,6 +186,11 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
           <span>
             {item ? `${item.platform ? PLATFORM_NAME[item.platform] : KIND_NAME[item.kind]} · ${readingMinutes(item.wordCount ?? body?.text)} min read` : ''}
           </span>
+          {item?.summaryIsAll && (
+            <span className="chip chip--outline chip--sumall" style={{ alignSelf: 'flex-start', fontSize: 11, padding: '1px 8px' }} title="The article is barely longer than its AI summary, so opening it adds little. Reading the summary counts as reading it in full.">
+              Summary is all
+            </span>
+          )}
         </div>
         {nav.position !== null && (
           <div className="reader__nav">

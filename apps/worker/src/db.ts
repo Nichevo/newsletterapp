@@ -1,5 +1,5 @@
 import { parseRhythm } from './rhythm';
-import { DEFAULT_DAILY_CAP, DEFAULT_OLD_LINK_DAYS, DEFAULT_REDDIT_COMMENTS, EMPTY_POST_FILTER, fileTypeLabel, normalizePostFilter, platformOf, type PostFilter } from '@newsletterapp/shared';
+import { DEFAULT_DAILY_CAP, DEFAULT_OLD_LINK_DAYS, DEFAULT_REDDIT_COMMENTS, EMPTY_POST_FILTER, fileTypeLabel, normalizePostFilter, platformOf, summaryIsAll, type PostFilter } from '@newsletterapp/shared';
 import type {
   AiMode,
   AiStatus,
@@ -282,6 +282,7 @@ export function toItemSummary(row: ItemRow & ItemJoined, aiByKind?: Record<Summa
     whyItMatters: row.why_it_matters,
     tags: parseList(row.tags),
     thinContent: row.thin_content === 1,
+    summaryIsAll: summaryIsAll({ aiDone: row.ai_status === 'done', thin: row.thin_content === 1, wordCount: row.word_count, summary: row.summary, keyPoints: row.key_points }),
     ai:
       row.ai_run_id && row.run_model
         ? {

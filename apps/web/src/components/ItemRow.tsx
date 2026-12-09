@@ -165,6 +165,11 @@ export function ItemRow({
           {!item.readAt && <span className="row__dot" />}
           <span className="row__source">{item.sourceName ?? item.fromName ?? item.fromEmail}</span>
           <span className={kindClass}>{item.platform ? PLATFORM_CHIP[item.platform] : KIND_CHIP[item.kind]}</span>
+          {item.summaryIsAll && (
+            <span className="chip chip--outline chip--sumall" title="The article is barely longer than its AI summary, so opening it adds little. Reading the summary counts as reading it in full.">
+              Summary is all
+            </span>
+          )}
           {item.advert && <span className="chip chip--advert">Advert</span>}
           {item.highlightCount > 0 && (
             <span
