@@ -74,18 +74,16 @@ export async function embedHeartbeat(env: Env, hb: HelperHeartbeat, likelyShare 
       await writeJson(env, 'embed_store', { store: hb.embedStore.slice(0, 100), since: now() });
     }
   }
-  const [waiting, stars, notInterested] = await env.DB.batch([
+  const [waiting, counts] = await env.DB.batch([
     env.DB.prepare(`SELECT 1 AS w FROM ${FROM_WAITING} WHERE ${WAITING} LIMIT 1`),
-    env.DB.prepare('SELECT COUNT(*) AS n, MAX(interesting_at) AS at FROM items WHERE interesting_at IS NOT NULL'),
-    // Through the partial index items_not_interested (migration 0045): only those rows are read.
-    env.DB.prepare("SELECT COUNT(*) AS n, MAX(read_at) AS at FROM items INDEXED BY items_not_interested WHERE read_via = 'not_interested'"),
+    // item_counts.marks (migration 0055) goes up with every star or Not interested change: one row, not every mark.
+    env.DB.prepare('SELECT marks FROM item_counts WHERE id = 1'),
   ]);
-  const s = stars?.results[0] as { n: number; at: number | null } | undefined;
-  const ni = notInterested?.results[0] as { n: number; at: number | null } | undefined;
+  const marks = (counts?.results[0] as { marks: number } | undefined)?.marks ?? 0;
   // Changes when a star or a Not interested is added or taken away: the PC then rescores both flags.
   return {
     embedWaiting: (waiting?.results.length ?? 0) > 0,
-    interestingKey: `${s?.n ?? 0}:${s?.at ?? 0}:${likelyShare}:${ni?.n ?? 0}:${ni?.at ?? 0}`,
+    interestingKey: `m${marks}:${likelyShare}`,
   };
 }
 

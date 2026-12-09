@@ -7,6 +7,7 @@ import { runFeedChecks } from './feeds';
 import { buildReviewsIfDue } from './reviews';
 import { buildCatchUpIfDue } from './catchup';
 import { scoreRecentItems } from './scoring';
+import { recountItemsIfDue } from './counts';
 import { runSecurityChecks } from './security';
 import { runStatusChecks } from './status';
 import { refreshProblemsSummary, tidyLog } from './problems';
@@ -29,6 +30,8 @@ export default {
       await buildCatchUpIfDue(env).catch((err: unknown) => console.error('catch-up failed', err));
       await tidyDeleted(env).catch((err: unknown) => console.error('tidying deleted items failed', err));
       await tidyLog(env).catch((err: unknown) => console.error('tidying the app log failed', err));
+      // Badge counts are kept by triggers; recount from scratch once a day in case one drifted.
+      await recountItemsIfDue(env).catch((err: unknown) => console.error('recounting items failed', err));
       // Security alerts (Settings > Security alerts): HIBP's newest breach and a few detail refreshes.
       await runSecurityChecks(env).catch((err: unknown) => console.error('security checks failed', err instanceof Error ? err.message : err));
     }

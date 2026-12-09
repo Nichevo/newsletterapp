@@ -260,14 +260,19 @@ async function findStudy(env: Env, s: StudyCiteIn): Promise<StudyRow | null> {
 
 /** Studies close enough to be asked about ("Maybe the same study"): same year or publisher, most title words shared. */
 async function maybeSame(env: Env, study: StudyRow): Promise<string[]> {
-  const rows = await env.DB.prepare(
-    `SELECT id, title, year, publisher FROM studies
-     WHERE id != ?1 AND ((?2 IS NOT NULL AND year = ?2) OR (?3 IS NOT NULL AND publisher = ?3))
-     ORDER BY last_seen DESC LIMIT 300`,
-  )
-    .bind(study.id, study.year, study.publisher)
-    .all<{ id: string; title: string; year: number | null; publisher: string | null }>();
-  return rows.results
+  // Two small index walks (migration 0055) rather than one OR that read every study.
+  const pick = 'SELECT id, title, year, publisher, last_seen FROM studies';
+  const stmts = [
+    ...(study.year !== null ? [env.DB.prepare(`${pick} INDEXED BY studies_year_seen WHERE year = ?1 AND id != ?2 ORDER BY last_seen DESC LIMIT 300`).bind(study.year, study.id)] : []),
+    ...(study.publisher !== null ? [env.DB.prepare(`${pick} INDEXED BY studies_publisher WHERE publisher = ?1 AND id != ?2 ORDER BY last_seen DESC LIMIT 300`).bind(study.publisher, study.id)] : []),
+  ];
+  if (!stmts.length) return [];
+  const seen = new Set<string>();
+  const rows = (await env.DB.batch<{ id: string; title: string; year: number | null; publisher: string | null; last_seen: number }>(stmts))
+    .flatMap((r) => r.results)
+    .filter((r) => !seen.has(r.id) && Boolean(seen.add(r.id)))
+    .sort((a, b) => b.last_seen - a.last_seen);
+  return rows
     .filter((r) => (r.year === null || study.year === null || r.year === study.year) && titleCloseness(r.title, study.title) >= 0.5)
     .slice(0, 3)
     .map((r) => r.id);
