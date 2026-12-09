@@ -116,6 +116,8 @@ export interface ItemSummary {
   /** Only on a single item: tags you took off, which the AI won't put back. */
   removedTags?: string[];
   thinContent: boolean;
+  /** The article is barely longer than its AI summary: opening it adds nothing (see summaryIsAll). */
+  summaryIsAll: boolean;
   /** Who wrote the AI summary, for the italic attribution line. */
   ai: AiAttribution | null;
   /** 0-100, how worth your time this item looks; see scoring.ts. */
@@ -1394,6 +1396,21 @@ export const DEPTH_LABEL: Record<DepthLevel, string> = {
 export const DEPTH_POINTS: Record<DepthLevel, number> = { not_interested: 0, skipped: 0, glanced: 10, summary: 50, article: 80, kept: 100 };
 /** The seconds that move an item up a level (first cut, to tune after real use). */
 export const DEPTH_SECONDS = { glance: 4, summary: 15, article: 30 } as const;
+
+/**
+ * "Summary is all": the article is barely longer than its AI summary (a Techmeme
+ * blurb, a short news item), so opening it adds nothing. Reading that summary then
+ * counts as reading it in full. Teasers (the story is on the website) never are.
+ */
+export const SUMMARY_ALL_MIN_WORDS = 120;
+export const SUMMARY_ALL_RATIO = 1.5;
+/** Characters per word, to size up the summary without splitting it. */
+export const SUMMARY_CHARS_PER_WORD = 6;
+export function summaryIsAll(x: { aiDone: boolean; thin: boolean; wordCount: number | null; summary: string | null; keyPoints?: string | null }): boolean {
+  if (!x.aiDone || x.thin || x.wordCount == null || !x.summary) return false;
+  const summaryWords = (x.summary.length + (x.keyPoints?.length ?? 0)) / SUMMARY_CHARS_PER_WORD;
+  return x.wordCount <= Math.max(SUMMARY_ALL_MIN_WORDS, SUMMARY_ALL_RATIO * summaryWords);
+}
 /** Unread items this old count as skipped. */
 export const DEPTH_UNREAD_DAYS = 14;
 /** Fewer items than this and a source gets no verdict yet. */

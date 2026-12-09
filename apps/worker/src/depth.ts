@@ -2,6 +2,9 @@ import {
   DEPTH_LEVELS,
   DEPTH_SECONDS,
   DEPTH_UNREAD_DAYS,
+  SUMMARY_ALL_MIN_WORDS,
+  SUMMARY_ALL_RATIO,
+  SUMMARY_CHARS_PER_WORD,
   depthTotal,
   emptyDepth,
   type DepthCounts,
@@ -38,6 +41,12 @@ const FINISHED_AT = 70; // scrolled at least this far through the article
  * were kept apart (summary_secs NULL) count their reader time as article time, as the
  * app used to.
  */
+/** SQL twin of summaryIsAll() in shared: the article is barely longer than its AI summary. */
+export function summaryAllSql(i: string): string {
+  return `(${i}.ai_status = 'done' AND COALESCE(${i}.thin_content, 0) = 0 AND ${i}.word_count IS NOT NULL AND ${i}.summary IS NOT NULL
+    AND ${i}.word_count <= MAX(${SUMMARY_ALL_MIN_WORDS}, ${SUMMARY_ALL_RATIO} * (LENGTH(${i}.summary) + LENGTH(COALESCE(${i}.key_points, ''))) / ${SUMMARY_CHARS_PER_WORD}.0))`;
+}
+
 export function levelSql(i: string, r: string, unreadBefore: number): string {
   return `(CASE
     WHEN ${i}.read_via = 'not_interested' THEN 0
@@ -46,6 +55,7 @@ export function levelSql(i: string, r: string, unreadBefore: number): string {
     WHEN COALESCE(${r}.article_secs, 0) >= ${ARTICLE} OR ${r}.live_opened = 1
       OR (${r}.summary_secs IS NULL AND COALESCE(${r}.read_secs, 0) >= ${ARTICLE})
       OR (COALESCE(${r}.scroll_pct, 0) >= ${FINISHED_AT} AND COALESCE(${r}.article_secs, ${r}.read_secs, 0) >= 10) THEN 4
+    WHEN COALESCE(${r}.summary_secs, 0) + COALESCE(${r}.glance_secs, 0) >= ${SUMMARY} AND ${summaryAllSql(i)} THEN 4
     WHEN COALESCE(${r}.summary_secs, 0) + COALESCE(${r}.glance_secs, 0) >= ${SUMMARY} THEN 3
     WHEN COALESCE(${r}.glance_secs, 0) + COALESCE(${r}.read_secs, 0) >= ${GLANCE} THEN 2
     WHEN ${i}.read_at IS NOT NULL OR ${i}.status = 'archived' OR ${i}.received_at < ${Math.floor(unreadBefore)} THEN 1
