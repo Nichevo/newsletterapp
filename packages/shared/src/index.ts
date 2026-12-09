@@ -19,6 +19,7 @@ export * from './security';
 export * from './problems';
 import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from './reviews';
 import type { StatusSummary } from './status';
+import type { SourceCatchUp } from './catchup';
 import type { HelperLogEvent, ProblemsSummary } from './problems';
 import type { SecuritySummary } from './security';
 
@@ -544,6 +545,8 @@ export interface Source {
   pausedAt: number | null;
   /** Show each post's picture in the inbox's Expanded view (comic feeds). */
   showPicture: boolean;
+  /** Morning catch-up: 'keep' = its articles always stay in the inbox; 'no' = you turned down that suggestion. */
+  catchUp: SourceCatchUp;
   /** Each check's new posts arrive as one item with all of them inside (feeds that post in bursts). */
   /** Reddit, YouTube or GitHub when the feed is from there. */
   platform: Platform | null;
@@ -760,6 +763,8 @@ export interface AppSettings {
   adverts: AdvertMode;
   /** Tell the AI the tags you added by hand, so it uses them on new items when they fit. */
   myTagsToAi: boolean;
+  /** Your one-line meaning for each of your own tags (by tag key), told to the AI with them. */
+  myTagMeanings: Record<string, string>;
   /**
    * Swipe distances from Settings > Reading, kept with the account so they
    * survive a browser clearing its storage and carry to every browser. null
@@ -839,6 +844,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tuning: DEFAULT_TUNING,
   adverts: 'move',
   myTagsToAi: true,
+  myTagMeanings: {},
   swipe: null,
 };
 
@@ -890,6 +896,7 @@ export interface SourceUpdate {
   fullText?: FullTextMode;
   linkHint?: string | null;
   showPicture?: boolean;
+  catchUp?: SourceCatchUp;
   bundle?: boolean;
   waitHours?: number;
   followLink?: boolean;
@@ -1157,7 +1164,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.16.0';
+export const HELPER_VERSION = '0.17.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {
@@ -1226,6 +1233,10 @@ export interface LikelyState {
   /** Items marked Not interested (newest first), and those flagged "Probably not for you" now. Older apps leave both out. */
   notInterested?: string[];
   unlikely?: string[];
+  /** The Not interested marks to learn from: at most one per news story. Older apps leave it out (use notInterested). */
+  notInterestedMarks?: string[];
+  /** Articles read in full lately (not starred): softer positives for Likely interesting. Older apps leave it out. */
+  readFull?: string[];
 }
 
 export interface HelperJob {
@@ -1672,8 +1683,12 @@ export interface MyTagStats {
   own: number;
   /** Your tags on items where you didn't add them yourself, last 30 days, most first. */
   used: { tag: string; label: string; n: number }[];
+  /** Each of your tags (most used first): how many items you put it on, and how many times you took it off an item the AI put it on. */
+  mine?: { tag: string; label: string; added: number; takenOff: number }[];
 }
 export const MY_TAGS_TO_AI = 40;
+/** Longest meaning you can give one of your tags. */
+export const MY_TAG_MEANING_MAX = 160;
 
 /** What the reader gets back after you add or take off a tag. */
 export interface TagEditResult {

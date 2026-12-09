@@ -13,21 +13,60 @@ type App = Hono<{ Bindings: Env; Variables: AppVariables }>;
 
 const DAY = 86_400_000;
 
-/** The tags you added by hand that the AI is told about: most used first, then newest. */
-export async function ownTagLabels(env: Env): Promise<string[]> {
-  const rows = await env.DB.prepare(
-    `SELECT MAX(label) AS label FROM tag_edits WHERE action = 'add' GROUP BY tag ORDER BY COUNT(*) DESC, MAX(at) DESC LIMIT ${MY_TAGS_TO_AI}`,
-  ).all<{ label: string }>();
-  return rows.results.map((r) => r.label);
+/** What the summary prompt is told about your own tags. */
+export interface OwnTagGuide {
+  /** Your tags, most used first. */
+  labels: string[];
+  /** Your one-line meaning per tag (by tag key), from Settings > PC helper and AI > Your tags. */
+  meanings: Record<string, string>;
+  /** Headlines the AI put one of your tags on and you took it off again (by tag key, newest first). */
+  notLike: Record<string, string[]>;
 }
 
+/** Headlines per tag the AI is shown as "not like this". */
+const NOT_LIKE_PER_TAG = 3;
+
+/** The tags you added by hand that the AI is told about: most used first, then newest, with your meanings and take-offs. */
+export async function ownTagLabels(env: Env, meanings: Record<string, string> = {}): Promise<OwnTagGuide> {
+  const [labels, removed] = await env.DB.batch([
+    env.DB.prepare(`SELECT MAX(label) AS label FROM tag_edits WHERE action = 'add' GROUP BY tag ORDER BY COUNT(*) DESC, MAX(at) DESC LIMIT ${MY_TAGS_TO_AI}`),
+    // Your tags you took off an item: the AI put them there and got it wrong (tag_edits is small; items by id).
+    env.DB.prepare(
+      `SELECT e.tag, i.subject FROM tag_edits e JOIN items i ON i.id = e.item_id
+       WHERE e.action = 'remove' AND e.tag IN (SELECT tag FROM tag_edits WHERE action = 'add')
+       ORDER BY e.at DESC LIMIT 120`,
+    ),
+  ]);
+  const notLike: Record<string, string[]> = {};
+  for (const r of (removed?.results ?? []) as { tag: string; subject: string | null }[]) {
+    const list = (notLike[r.tag] ??= []);
+    if (r.subject && list.length < NOT_LIKE_PER_TAG) list.push(r.subject.replace(/\s+/g, ' ').trim().slice(0, 120));
+  }
+  return { labels: ((labels?.results ?? []) as { label: string }[]).map((r) => r.label), meanings, notLike };
+}
+
+const quote = (s: string) => `"${s.replace(/"/g, "'")}"`;
+
 /** Added to the summary prompt when the switch is on and you have added tags. */
-export function withMyTagRules(prompt: string, labels: string[]): string {
-  if (!labels.length) return prompt;
-  const list = labels.map((l) => `"${l.replace(/"/g, "'")}"`).join(', ');
+export function withMyTagRules(prompt: string, guide: OwnTagGuide | null): string {
+  if (!guide || !guide.labels.length) return prompt;
+  const list = guide.labels.map(quote).join(', ');
+  const notes: string[] = [];
+  for (const label of guide.labels) {
+    const key = tagKey(label);
+    const meaning = guide.meanings[key]?.trim();
+    const wrong = guide.notLike[key] ?? [];
+    if (!meaning && !wrong.length) continue;
+    let line = `- ${quote(label)}`;
+    if (meaning) line += ` means: ${meaning.replace(/\s+/g, ' ').slice(0, 160)}.`;
+    if (wrong.length) line += ` The reader took it off items like: ${wrong.map(quote).join('; ')}. Don't use it for items like those.`;
+    notes.push(line);
+  }
   return `${prompt}
 
-Tags the reader added by hand on other items: ${list}. When this text is mainly about one of these, use that exact wording as one of the "topics" instead of a near synonym. Never add one of them just because it is loosely related; most items will use none.`;
+Tags the reader added by hand on other items: ${list}. When this text is mainly about one of these, use that exact wording as one of the "topics" instead of a near synonym. Never add one of them just because it is loosely related; most items will use none.${
+    notes.length ? `\nWhat some of them mean to the reader:\n${notes.join('\n')}` : ''
+  }`;
 }
 
 export async function loadTagEdits(env: Env, itemId: string): Promise<TagEdit[]> {
@@ -98,7 +137,7 @@ export function registerMyTags(app: App) {
   /** Settings: how many tags you've added, and which of them the AI has put on items itself lately. */
   app.get('/api/my-tags/stats', async (c) => {
     const since = now() - 30 * DAY;
-    const [own, used] = await Promise.all([
+    const [own, used, mine] = await Promise.all([
       c.env.DB.prepare("SELECT COUNT(DISTINCT tag) AS n FROM tag_edits WHERE action = 'add'").first<{ n: number }>(),
       // item_tags_tag_time finds each of your tags' recent rows; items you tagged yourself don't count.
       c.env.DB.prepare(
@@ -109,8 +148,13 @@ export function registerMyTags(app: App) {
       )
         .bind(since)
         .all<{ tag: string; label: string; n: number }>(),
+      c.env.DB.prepare(
+        `SELECT tag, MAX(CASE WHEN action = 'add' THEN label END) AS label, SUM(action = 'add') AS added, SUM(action = 'remove') AS takenOff
+         FROM tag_edits WHERE tag IN (SELECT tag FROM tag_edits WHERE action = 'add')
+         GROUP BY tag ORDER BY added DESC, MAX(at) DESC LIMIT ${MY_TAGS_TO_AI}`,
+      ).all<{ tag: string; label: string; added: number; takenOff: number }>(),
     ]);
-    const stats: MyTagStats = { own: own?.n ?? 0, used: used.results };
+    const stats: MyTagStats = { own: own?.n ?? 0, used: used.results, mine: mine.results };
     return c.json(stats);
   });
 

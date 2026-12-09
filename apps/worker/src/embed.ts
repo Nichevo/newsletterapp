@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import type { EmbedJob, EmbedResult, HelperHeartbeat, LikelyState } from '@newsletterapp/shared';
 import { readJson, writeJson } from './ai';
 import { parseList } from './db';
+import { levelSql } from './depth';
 import type { AppVariables, Env } from './env';
 import { now } from './ids';
 import { assignStories } from './stories';
@@ -34,6 +35,31 @@ const FROM_WAITING = 'items INDEXED BY items_embed_ready';
 const POINTS_CHARS = 700;
 const MAX_CLAIM = 64;
 const TEXT_CHARS = 2000;
+
+const READ_FULL_DAYS = 60;
+const READ_FULL_MAX = 500;
+const READ_FULL_CACHE_MS = 6 * 3_600_000;
+
+/**
+ * Articles you read in full lately (not starred: those come as stars), newest
+ * first: a softer "I liked this" for Likely interesting, which otherwise has only
+ * the few stars to go on. One grouped read of two months of items, cached 6 hours.
+ */
+async function readFullIds(env: Env): Promise<string[]> {
+  const cached = await readJson<{ at: number; ids: string[] }>(env, 'likely_read_full');
+  if (cached && now() - cached.at < READ_FULL_CACHE_MS) return cached.ids;
+  const rows = await env.DB.prepare(
+    `SELECT id FROM (SELECT items.id, items.received_at, items.interesting_at, items.read_via, ${levelSql('items', 'ir', 0)} AS lvl
+       FROM items INDEXED BY items_status_received LEFT JOIN item_reads ir ON ir.item_id = items.id
+       WHERE items.status IN ('inbox', 'archived') AND items.received_at >= ?)
+     WHERE lvl >= 4 AND interesting_at IS NULL ORDER BY received_at DESC LIMIT ${READ_FULL_MAX}`,
+  )
+    .bind(now() - READ_FULL_DAYS * 86_400_000)
+    .all<{ id: string }>();
+  const ids = rows.results.map((r) => r.id);
+  await writeJson(env, 'likely_read_full', { at: now(), ids });
+  return ids;
+}
 
 /** Called from the heartbeat: resets the queue for a new store, and says whether there is work. */
 export async function embedHeartbeat(env: Env, hb: HelperHeartbeat, likelyShare = 15): Promise<{ embedWaiting: boolean; interestingKey: string }> {
@@ -162,15 +188,27 @@ export function registerEmbed(app: App) {
     const [stars, likely, notInterested, unlikely] = await c.env.DB.batch([
       c.env.DB.prepare('SELECT id FROM items WHERE interesting_at IS NOT NULL ORDER BY interesting_at DESC LIMIT 500'),
       c.env.DB.prepare('SELECT id FROM items WHERE likely = 1 ORDER BY received_at DESC LIMIT 2000'),
-      c.env.DB.prepare("SELECT id FROM items INDEXED BY items_not_interested WHERE read_via = 'not_interested' ORDER BY read_at DESC LIMIT 500"),
+      c.env.DB.prepare("SELECT id, story_id FROM items INDEXED BY items_not_interested WHERE read_via = 'not_interested' ORDER BY read_at DESC LIMIT 500"),
       c.env.DB.prepare('SELECT id FROM items INDEXED BY items_unlikely WHERE likely = -1 ORDER BY received_at DESC LIMIT 2000'),
     ]);
     const ids = (r: D1Result | undefined) => ((r?.results ?? []) as { id: string }[]).map((x) => x.id);
+    // One news story you keep marking Not interested counts as one mark, so a long saga doesn't drown out the rest.
+    const seenStory = new Set<string>();
+    const marks: string[] = [];
+    for (const r of (notInterested?.results ?? []) as { id: string; story_id: string | null }[]) {
+      if (r.story_id) {
+        if (seenStory.has(r.story_id)) continue;
+        seenStory.add(r.story_id);
+      }
+      marks.push(r.id);
+    }
     return c.json({
       interesting: ids(stars),
       likely: ids(likely),
       share: settings.tuning.likelyShare,
       notInterested: ids(notInterested),
+      notInterestedMarks: marks,
+      readFull: await readFullIds(c.env),
       unlikely: ids(unlikely),
     } satisfies LikelyState);
   });

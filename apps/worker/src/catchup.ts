@@ -8,11 +8,12 @@ import type {
   CatchUpListItem,
   CatchUpResult,
   CatchUpSettings,
+  CatchUpSourceSuggestion,
   CatchUpTagSuggestion,
   CatchUpTheme,
   CatchUpThemeRef,
 } from '@newsletterapp/shared';
-import { THEME_TAG_DAYS, THEME_TAG_MORNINGS, tagKey } from '@newsletterapp/shared';
+import { CATCH_UP_SOURCE_DAYS, CATCH_UP_SOURCE_MIN, THEME_TAG_DAYS, THEME_TAG_MORNINGS, tagKey } from '@newsletterapp/shared';
 import type { Hono } from 'hono';
 import { deviceOf, markRead } from './api';
 import { isSavedPages, parseList, storyTitle } from './db';
@@ -71,6 +72,8 @@ interface Pack {
   fallback: CatchUpTheme[];
   /** Pulled out of their theme with Keep. */
   kept?: string[];
+  /** Sources to offer as "always keep in inbox" (worked out when it was built). */
+  sourceSuggestions?: CatchUpSourceSuggestion[];
 }
 
 interface Written {
@@ -136,6 +139,7 @@ interface ItemRow {
   source_name: string | null;
   source_kind: string | null;
   source_url: string | null;
+  source_catchup: string | null;
   received_at: number;
   summary: string | null;
   preheader: string | null;
@@ -176,19 +180,85 @@ async function sourceHabits(env: Env, sourceIds: string[], before: number): Prom
   return out;
 }
 
-/** Where an item sits on the dial, and why. */
-function place(r: ItemRow, habit: SourceHabit | undefined): Pick<CatchUpItem, 'level' | 'keep' | 'skip'> {
+/**
+ * Sources whose articles you keep pulling out of themes (Keep) or read in full
+ * after they were put in a theme, over the last few weeks of catch-ups: offered
+ * once as "always keep in inbox". Reads the stored packs (a few dozen rows) and
+ * then only the articles that were in themes, by id.
+ */
+async function sourceSuggestions(env: Env, at: number): Promise<CatchUpSourceSuggestion[]> {
+  const packs = await env.DB.prepare('SELECT pack FROM catchups WHERE built_at >= ? ORDER BY built_at DESC LIMIT 60')
+    .bind(at - CATCH_UP_SOURCE_DAYS * DAY)
+    .all<{ pack: string }>();
+  const kept = new Set<string>();
+  const inThemes = new Map<string, { sourceId: string; name: string }>();
+  for (const row of packs.results) {
+    const p = parse<Pack>(row.pack, { items: [], fallback: [] });
+    for (const id of p.kept ?? []) kept.add(id);
+    for (const it of p.items) {
+      if (it.sourceId && it.level !== 0 && !it.skip) inThemes.set(it.id, { sourceId: it.sourceId, name: it.sourceName ?? 'Unknown' });
+    }
+  }
+  if (inThemes.size === 0) return [];
+  const ids = [...inThemes.keys()];
+  const readFull = new Set<string>();
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const rows = await env.DB.prepare(
+      `SELECT id FROM (SELECT items.id, items.read_via, ${levelSql('items', 'ir', 0)} AS lvl
+         FROM items LEFT JOIN item_reads ir ON ir.item_id = items.id WHERE items.id IN (${chunk.map(() => '?').join(',')}))
+       WHERE lvl >= 4 AND COALESCE(read_via, '') != 'catchup'`,
+    )
+      .bind(...chunk)
+      .all<{ id: string }>();
+    for (const r of rows.results) readFull.add(r.id);
+  }
+  const bySource = new Map<string, CatchUpSourceSuggestion>();
+  for (const [id, src] of inThemes) {
+    const k = kept.has(id), r = readFull.has(id);
+    if (!k && !r) continue;
+    const s = bySource.get(src.sourceId) ?? { sourceId: src.sourceId, name: src.name, kept: 0, read: 0 };
+    if (k) s.kept += 1;
+    else s.read += 1;
+    bySource.set(src.sourceId, s);
+  }
+  const strong = [...bySource.values()].filter((s) => s.kept + s.read >= CATCH_UP_SOURCE_MIN);
+  if (!strong.length) return [];
+  // Only sources still left to the catch-up to decide (not already 'keep', not turned down).
+  const open = await env.DB.prepare(`SELECT id FROM sources WHERE id IN (${strong.map(() => '?').join(',')}) AND catchup IS NULL`)
+    .bind(...strong.map((s) => s.sourceId))
+    .all<{ id: string }>();
+  const left = new Set(open.results.map((r) => r.id));
+  return strong
+    .filter((s) => left.has(s.sourceId))
+    .sort((a, b) => b.kept + b.read - (a.kept + a.read))
+    .slice(0, 3);
+}
+
+/** A source you read past the headline this rarely (of 10+ rated) doesn't keep its Likely interesting items out. */
+const HEADLINE_ONLY_FULL = 0.05;
+const HEADLINE_ONLY_RATED = 10;
+/** Read in full this often: always stays out. This often: only Deep takes it in. */
+const SOURCE_FULL_KEEP = 0.4;
+const SOURCE_FULL_DEEP = 0.2;
+
+/** Where an item sits on the dial, and why. Exported for tests. */
+export function place(r: Pick<ItemRow, 'followed_at' | 'likely' | 'source_kind' | 'source_url' | 'source_catchup' | 'sponsored'>, habit: SourceHabit | undefined): Pick<CatchUpItem, 'level' | 'keep' | 'skip'> {
   // Likely reads: never taken in, shown greyed in their theme.
+  if (r.source_catchup === 'keep') return { level: 0, keep: 'always' };
   if (r.followed_at) return { level: 0, keep: 'followed' };
-  if (r.likely === 1) return { level: 0, keep: 'likely' };
+  // Likely interesting from a source you only ever skim the headlines of (Techmeme) is no likely read.
+  const headlineOnly = !!habit && habit.rated >= HEADLINE_ONLY_RATED && habit.full / habit.rated < HEADLINE_ONLY_FULL;
+  if (r.likely === 1 && !headlineOnly) return { level: 0, keep: 'likely' };
   if (r.source_kind && isSavedPages({ kind: r.source_kind, url: r.source_url })) return { level: 0, keep: 'saved' };
   // Probably skip: taken in even at Light.
   if (r.sponsored === 2) return { level: 1, skip: 'advert' };
   if (r.likely === -1) return { level: 1, skip: 'unlikely' };
   if (habit && habit.rated >= 5 && habit.notInterested / habit.rated >= 0.3) return { level: 1, skip: 'not_interested' };
   if (habit && habit.rated >= 4) {
-    // A source you usually read in full stays out unless the dial is on Deep.
-    if (habit.full / habit.rated >= 0.4) return { level: 3, keep: 'source' };
+    // A source you usually read in full stays out, even on Deep; one you read in full now and then, on Deep only.
+    if (habit.full / habit.rated >= SOURCE_FULL_KEEP) return { level: 0, keep: 'source' };
+    if (habit.full / habit.rated >= SOURCE_FULL_DEEP) return { level: 3, keep: 'source' };
     // One you nearly always skip goes even at Light.
     if (habit.rated >= 5 && habit.skipped / habit.rated >= 0.85) return { level: 1 };
   }
@@ -215,7 +285,7 @@ function byCategory(items: CatchUpItem[]): CatchUpTheme[] {
 export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' = 'since'): Promise<CatchUp | null> {
   const from = scope === 'all' ? 0 : await lastVisit(env);
   const rows = await env.DB.prepare(
-    `SELECT items.id, items.subject, items.source_id, sources.name AS source_name, sources.kind AS source_kind, sources.url AS source_url,
+    `SELECT items.id, items.subject, items.source_id, sources.name AS source_name, sources.kind AS source_kind, sources.url AS source_url, sources.catchup AS source_catchup,
             items.received_at, items.summary, items.preheader, COALESCE(items.category, sources.category) AS category,
             items.story_id, stories.title AS story_title, stories.tags AS story_tags, stories.followed_at,
             items.likely, items.sponsored, items.tags
@@ -243,7 +313,7 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
     storyTitle: r.story_id ? storyTitle({ title: r.story_title, tags: r.story_tags }) : null,
     ...place(r, r.source_id ? habits.get(r.source_id) : undefined),
   }));
-  const pack: Pack = { items, fallback: byCategory(items) };
+  const pack: Pack = { items, fallback: byCategory(items), sourceSuggestions: await sourceSuggestions(env, at) };
   const id = newId();
   await env.DB.prepare(
     `INSERT INTO catchups (id, built_at, from_at, to_at, pack, written, status, attempts, cleared, not_interested)
@@ -323,6 +393,7 @@ async function loadCatchUp(env: Env, id: string, settings?: CatchUpSettings): Pr
     startLevel: c.startLevel,
     skipPile: c.skipPile,
     tagSuggestions: await tagSuggestions(env),
+    sourceSuggestions: await stillOpen(env, pack.sourceSuggestions ?? []),
   };
 }
 
@@ -330,6 +401,16 @@ async function loadCatchUp(env: Env, id: string, settings?: CatchUpSettings): Pr
  * Themes the PC named on THEME_TAG_MORNINGS or more mornings in the last
  * THEME_TAG_DAYS, not answered before and not already a tag: offered once each.
  */
+/** The suggestions you haven't answered yet (a source's choice may have been made since it was built). */
+async function stillOpen(env: Env, list: CatchUpSourceSuggestion[]): Promise<CatchUpSourceSuggestion[]> {
+  if (!list.length) return [];
+  const open = await env.DB.prepare(`SELECT id FROM sources WHERE id IN (${list.map(() => '?').join(',')}) AND catchup IS NULL`)
+    .bind(...list.map((s) => s.sourceId))
+    .all<{ id: string }>();
+  const left = new Set(open.results.map((r) => r.id));
+  return list.filter((s) => left.has(s.sourceId));
+}
+
 async function tagSuggestions(env: Env): Promise<CatchUpTagSuggestion[]> {
   const rows = await env.DB.prepare(
     `SELECT key, MAX(name) AS name, COUNT(DISTINCT catchup_id) AS mornings, SUM(items) AS items
@@ -585,6 +666,28 @@ export function registerCatchUp(app: App) {
   });
 
   /** Keep: pulls one article out of its theme so Clear skips it (it stays unread in the inbox), or puts it back. */
+  /** { sourceId, keep }: answers a source suggestion. Keep moves its articles out of this catch-up's themes too. */
+  app.post('/api/catchup/:id/source', async (c) => {
+    const row = await rowOf(c.env, c.req.param('id'));
+    if (!row) return c.json({ error: 'not found' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { sourceId?: unknown; keep?: unknown };
+    const sourceId = typeof body.sourceId === 'string' ? body.sourceId : '';
+    const keep = body.keep === true;
+    const r = await c.env.DB.prepare('UPDATE sources SET catchup = ? WHERE id = ?').bind(keep ? 'keep' : 'no', sourceId).run();
+    if (!r.meta.changes) return c.json({ error: 'source not found' }, 404);
+    if (keep) {
+      const pack = parse<Pack>(row.pack, { items: [], fallback: [] });
+      for (const it of pack.items) {
+        if (it.sourceId !== sourceId) continue;
+        it.level = 0;
+        it.keep = 'always';
+        delete it.skip;
+      }
+      await c.env.DB.prepare('UPDATE catchups SET pack = ? WHERE id = ?').bind(JSON.stringify(pack), row.id).run();
+    }
+    return c.json({ catchUp: await loadCatchUp(c.env, row.id) });
+  });
+
   app.post('/api/catchup/:id/keep', async (c) => {
     const row = await rowOf(c.env, c.req.param('id'));
     if (!row) return c.json({ error: 'not found' }, 404);

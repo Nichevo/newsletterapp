@@ -75,6 +75,7 @@ export interface SourceRow {
   start_count: number | null;
   rhythm: string | null;
   show_picture?: number | null;
+  catchup?: string | null;
   bundle?: number | null;
   wait_hours?: number | null;
   follow_link?: number | null;
@@ -408,6 +409,7 @@ export function toSource(
     pausedAt: row.paused_at ?? null,
     rhythm: row.kind === 'feed' ? parseRhythm(row.rhythm) : null,
     showPicture: row.show_picture === 1,
+    catchUp: row.catchup === 'keep' || row.catchup === 'no' ? row.catchup : null,
     bundle: row.bundle === 1,
     waitHours: row.wait_hours ?? 0,
     platform: platformOf(row.feed_url),

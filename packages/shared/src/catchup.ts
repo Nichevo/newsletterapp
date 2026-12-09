@@ -12,7 +12,7 @@ export type CatchUpLevel = 1 | 2 | 3;
 export const CATCH_UP_LEVELS: { level: CatchUpLevel; label: string; text: string }[] = [
   { level: 1, label: 'Light', text: 'Just the top: Probably skip, plus sources you nearly always skip.' },
   { level: 2, label: 'Normal', text: 'Everything except what you would likely read.' },
-  { level: 3, label: 'Deep', text: 'Catches more: also sources you read in full some of the time.' },
+  { level: 3, label: 'Deep', text: 'Catches more: also sources you read in full now and then.' },
 ];
 
 export interface CatchUpSettings {
@@ -45,7 +45,24 @@ export const DEFAULT_CATCH_UP: CatchUpSettings = {
 };
 
 /** Why an item is kept out of the catch-up at some levels. */
-export type CatchUpKeep = 'followed' | 'likely' | 'saved' | 'source';
+export type CatchUpKeep = 'followed' | 'likely' | 'saved' | 'source' | 'always';
+
+/** Where a source's articles go in the catch-up: 'keep' = always stay in the inbox, 'no' = you said no to that suggestion, null = the app decides. */
+export type SourceCatchUp = 'keep' | 'no' | null;
+
+/** A source whose articles you keep pulling out of themes or read in full: offered once as "always keep in inbox". */
+export interface CatchUpSourceSuggestion {
+  sourceId: string;
+  name: string;
+  /** Articles from it you kept with Keep, in catch-ups over the last CATCH_UP_SOURCE_DAYS days. */
+  kept: number;
+  /** Articles from it put into a theme that you then read in full. */
+  read: number;
+}
+/** How far back catch-ups are looked at to suggest "always keep in inbox". */
+export const CATCH_UP_SOURCE_DAYS = 21;
+/** Kept + read in full from one source before it is suggested. */
+export const CATCH_UP_SOURCE_MIN = 2;
 /** Why an item is in the Probably skip pile. */
 export type CatchUpSkip = 'advert' | 'unlikely' | 'not_interested';
 
@@ -104,6 +121,8 @@ export interface CatchUp {
   skipPile: boolean;
   /** Themes that keep coming back, offered once as lasting tags. */
   tagSuggestions: CatchUpTagSuggestion[];
+  /** Sources offered once as "always keep in inbox". */
+  sourceSuggestions: CatchUpSourceSuggestion[];
 }
 
 export interface CatchUpListItem {

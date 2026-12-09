@@ -277,6 +277,23 @@ export function SourcePage() {
             </div>
           )}
 
+          {source.kind !== 'ai' && (
+            <div className="section">
+              <span className="label">Morning catch-up<Help topic="srcCatchUp" /></span>
+              <section className="card">
+                <label className="switchrow">
+                  <span style={{ fontSize: 15 }}>Always keep in my inbox</span>
+                  <input type="checkbox" checked={source.catchUp === 'keep'} onChange={(e) => void update({ catchUp: e.target.checked ? 'keep' : null })} />
+                </label>
+                <span className="hint">
+                  {source.catchUp === 'keep'
+                    ? `Its ${noun}s never go into a catch-up theme to clear, on any dial setting. Right for comics and the ones you always read.`
+                    : `The catch-up decides from how you read it: ${noun}s you usually read in full stay in your inbox, the rest can go into themes to clear.`}
+                </span>
+              </section>
+            </div>
+          )}
+
           {isWeb && <FetchSection source={source} onUpdate={(p) => void update(p)} onCheck={() => void checkNow()} />}
           {isWeb && <PostFilterSection source={source} onUpdate={(p) => void update(p)} />}
           {isWeb && <TroubleshootSection source={source} />}

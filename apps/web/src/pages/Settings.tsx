@@ -1,5 +1,5 @@
 import { keysShown } from '../keySentences';
-import { AI_MAX_CHARS_CHOICES, PDF_PAGES_CHOICES, STORY_DAYS_CHOICES, MAX_REVIEW_SEARCHES, REVIEW_CHART_WEEKS, REVIEW_PARTS, MY_TAGS_TO_AI, CATCH_UP_LEVELS, type CatchUpSettings, type AppSettings, type MyTagStats, type Me, type ReviewKind, type ReviewQuality, type ReviewSettings, type Source, type SummaryKind } from '@newsletterapp/shared';
+import { AI_MAX_CHARS_CHOICES, PDF_PAGES_CHOICES, STORY_DAYS_CHOICES, MAX_REVIEW_SEARCHES, REVIEW_CHART_WEEKS, REVIEW_PARTS, MY_TAGS_TO_AI, MY_TAG_MEANING_MAX, CATCH_UP_LEVELS, type CatchUpSettings, type AppSettings, type MyTagStats, type Me, type ReviewKind, type ReviewQuality, type ReviewSettings, type Source, type SummaryKind } from '@newsletterapp/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -443,6 +443,22 @@ export function MyTagsSection({ settings, onSave }: { settings: AppSettings; onS
             ? `The AI is given your ${MY_TAGS_TO_AI} most used ones and uses the same wording on new items mainly about them. Items already summarised keep their tags.`
             : 'The AI is not told about them; they stay only on the items you put them on.'}
         </span>
+        {settings.myTagsToAi && stats?.mine && stats.mine.length > 0 && (
+          <>
+            <span className="hint" style={{ marginTop: 8 }}>
+              What each tag means to you (optional). The AI gets your line with the tag. When you take one of your tags off an article
+              the AI put it on, that headline is shown to the AI as “not like this” too.
+            </span>
+            {stats.mine.map((t) => (
+              <TagMeaning key={t.tag} tag={t} value={settings.myTagMeanings?.[t.tag] ?? ''} onSave={(text) => {
+                const next = { ...(settings.myTagMeanings ?? {}) };
+                if (text) next[t.tag] = text;
+                else delete next[t.tag];
+                return onSave({ myTagMeanings: next });
+              }} />
+            ))}
+          </>
+        )}
         {stats && stats.used.length > 0 && (
           <>
             <span className="hint">Your tags the AI put on items itself, last 30 days (tap to check them):</span>
@@ -454,6 +470,31 @@ export function MyTagsSection({ settings, onSave }: { settings: AppSettings; onS
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+/** One of your tags with its optional meaning, saved when you leave the box. */
+function TagMeaning({ tag, value, onSave }: { tag: NonNullable<MyTagStats['mine']>[number]; value: string; onSave: (text: string) => Promise<void> }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <div className="field">
+      <label htmlFor={`tag-meaning-${tag.tag}`}>
+        {tag.label}
+        <span className="hint" style={{ margin: '0 0 0 6px', display: 'inline' }}>
+          on {tag.added} by you{tag.takenOff > 0 ? `, taken off ${tag.takenOff}` : ''}
+        </span>
+      </label>
+      <input
+        id={`tag-meaning-${tag.tag}`}
+        className="input"
+        maxLength={MY_TAG_MEANING_MAX}
+        placeholder={`e.g. what counts as “${tag.label}” for you`}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => text.trim() !== value && void onSave(text.trim())}
+      />
     </div>
   );
 }
