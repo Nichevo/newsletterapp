@@ -35,6 +35,9 @@ import {
   SHORT_SWIPE_MIN,
   SWIPE_GAP,
   type SwipeDistances,
+  MY_TAG_MEANING_MAX,
+  MY_TAGS_TO_AI,
+  tagKey,
 } from '@newsletterapp/shared';
 import type { Env } from './env';
 import { now } from './ids';
@@ -191,8 +194,22 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
     tuning,
     adverts: input.adverts === 'move' || input.adverts === 'label' || input.adverts === 'off' ? input.adverts : (base.adverts ?? 'move'),
     myTagsToAi: typeof input.myTagsToAi === 'boolean' ? input.myTagsToAi : (base.myTagsToAi ?? true),
+    myTagMeanings: input.myTagMeanings === undefined ? (base.myTagMeanings ?? {}) : normalizeTagMeanings(input.myTagMeanings),
     swipe: input.swipe === undefined ? (base.swipe ?? null) : normalizeSwipe(input.swipe),
   };
+}
+
+/** Tag meanings from untrusted input: tag key -> one trimmed line, empty ones dropped, at most MY_TAGS_TO_AI. */
+export function normalizeTagMeanings(input: unknown): Record<string, string> {
+  if (!input || typeof input !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    const key = tagKey(String(k));
+    const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MY_TAG_MEANING_MAX) : '';
+    if (key && text) out[key] = text;
+    if (Object.keys(out).length >= MY_TAGS_TO_AI) break;
+  }
+  return out;
 }
 
 /** Swipe distances from untrusted input: whole px inside the slider ranges, long at least SWIPE_GAP past short; null = defaults. */

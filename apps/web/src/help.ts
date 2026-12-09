@@ -126,7 +126,7 @@ export const HELP = {
   ]),
   catchUp: h('Morning catch-up', [
     'A start-of-day review of what came in since your last visit (the last time you marked anything read), for the items you would only skim. It shows in Review > Day, with a banner at the top of the inbox.',
-    'Items you are likely to read stay in the inbox and show greyed: stories you follow, Likely interesting, saved pages, and (except on Deep) sources you often read in full. The rest is grouped into themes your PC makes, falling back to your categories, with a short overview. Clear marks a whole theme read, with Undo. Tap Keep on an article first to pull it out: Clear skips it and it stays unread in your inbox.',
+    'Items you are likely to read stay in the inbox and show greyed: stories you follow, Likely interesting (except from sources you only ever skim the headlines of), saved pages, sources you often read in full, and sources you set to Always keep in my inbox. The rest is grouped into themes your PC makes, falling back to your categories, with a short overview. Clear marks a whole theme read, with Undo. Tap Keep on an article first to pull it out: Clear skips it and it stays unread in your inbox.',
     'Items cleared here count as skipped, not read, in Source value and your reading statistics.',
   ]),
   catchUpWhen: h('When it is built', [
@@ -134,7 +134,7 @@ export const HELP = {
     'If you didn\'t use the last one, the next one rolls it in: it covers everything since your last visit and the old one is closed. Catch up now on the Day tab makes one at any time, from everything unread or just since your last visit.',
   ]),
   catchUpLevel: h('How much to catch', [
-    'Light takes only the top layer: Probably skip (adverts, Probably not for you, sources you often mark Not interested) and sources you nearly always skip. Normal takes everything except the likely reads. Deep also takes sources you read in full some of the time.',
+    'Light takes only the top layer: Probably skip (adverts, Probably not for you, sources you often mark Not interested) and sources you nearly always skip. Normal takes everything except the likely reads. Deep also takes sources you read in full now and then (sources you usually read in full stay out on every setting).',
     'This sets where the dial starts; you can turn it on the catch-up itself any morning.',
   ]),
   reviewInbox: h('Also put each review in the inbox', [
@@ -248,6 +248,10 @@ export const HELP = {
   ]),
   srcAi: h('AI summaries for this source', [
     'Default follows Settings (by type and category). On or Off overrides that for this source only. Switching on lets you go back over older items too, which adds them to the PC’s queue.',
+  ]),
+  srcCatchUp: h('Morning catch-up for this source', [
+    'On: its items always stay in your inbox and never go into a catch-up theme to clear, whatever the dial says. Right for comics and the sources you always read.',
+    'Off: the catch-up decides from how you read the source. When you keep or read in full a couple of its items from themes, the catch-up offers to turn this on.',
   ]),
   srcKeys: h('Key sentences for this source', [
     'Auto goes by length, Always does every item, Never skips this source (right for link roundups). Wins over the category setting.',

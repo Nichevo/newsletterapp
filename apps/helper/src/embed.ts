@@ -26,7 +26,12 @@ const MIN_STARS = 5;
 /** Probably not for you: close to what you marked Not interested, by at least this much more than to your stars. */
 const MIN_NOT_INTERESTED = 5;
 const UNLIKELY_FLOOR = 0.6;
-const UNLIKELY_MARGIN = 0.03;
+/** How much closer to the Not interested marks than to what you like before an item is flagged. */
+const UNLIKELY_MARGIN = 0.08;
+/** Probably not for you flags at most this part of Likely interesting's share. */
+const UNLIKELY_SHARE_OF_LIKELY = 0.5;
+/** Read in full counts as a softer star: its closeness counts for this much less. */
+const READ_DISCOUNT = 0.03;
 /** Items per embedding call, and per claim. */
 const BATCH = 16;
 const CLAIM = 64;
@@ -271,10 +276,11 @@ export class Embeddings {
    * closer to the stars: "Probably not for you". Same share of items as Likely
    * interesting, never an item already Likely interesting. Sends only the changes.
    */
-  private async rescoreUnlikely(state: LikelyState, stars: Float32Array[], likely: Set<string>) {
+  private async rescoreUnlikely(state: LikelyState, stars: Float32Array[], reads: Float32Array[], likely: Set<string>) {
     if (!state.notInterested || !state.unlikely) return; // an older app that doesn't know the flag
     const marked = new Set(state.notInterested);
-    const nis = state.notInterested.map((id) => this.items.get(id)?.v).filter((v): v is Float32Array => Boolean(v));
+    // One mark per news story (newer apps), so a long saga you skip doesn't drown out the rest.
+    const nis = (state.notInterestedMarks ?? state.notInterested).map((id) => this.items.get(id)?.v).filter((v): v is Float32Array => Boolean(v));
     const next = new Set<string>();
     if (nis.length >= MIN_NOT_INTERESTED) {
       const since = Date.now() - RECENT_MS;
@@ -283,15 +289,16 @@ export class Embeddings {
       for (const [id, e] of this.items) {
         if (e.at < since || marked.has(id) || starred.has(id) || likely.has(id)) continue;
         const no = Embeddings.closest3(e.v, nis);
-        const yes = stars.length ? Embeddings.closest3(e.v, stars) : 0;
+        // What you like: stars, and what you read in full (a little softer).
+        const yes = Math.max(stars.length ? Embeddings.closest3(e.v, stars) : 0, reads.length ? Embeddings.closest3(e.v, reads) - READ_DISCOUNT : 0);
         if (no >= UNLIKELY_FLOOR && no >= yes + UNLIKELY_MARGIN) scored.push([id, no]);
       }
       scored.sort((a, b) => b[1] - a[1]);
       const share = typeof state.share === 'number' && state.share > 0 && state.share <= 50 ? state.share / 100 : LIKELY_SHARE;
-      // Of the recent items, at most the same share as Likely interesting.
+      // Of the recent items, at most half the share of Likely interesting.
       let recent = 0;
       for (const e of this.items.values()) if (e.at >= since) recent += 1;
-      for (const [id] of scored.slice(0, Math.floor(recent * share))) next.add(id);
+      for (const [id] of scored.slice(0, Math.floor(recent * share * UNLIKELY_SHARE_OF_LIKELY))) next.add(id);
     }
     const now = new Set(state.unlikely);
     const set = [...next].filter((id) => !now.has(id));
@@ -307,16 +314,19 @@ export class Embeddings {
     const state = await this.app.likelyState();
     const stars = state.interesting.map((id) => this.items.get(id)?.v).filter((v): v is Float32Array => Boolean(v));
     const starred = new Set(state.interesting);
+    // Read in full lately (newer apps): softer stars, so this doesn't rest on the few stars alone.
+    const readIds = new Set((state.readFull ?? []).filter((id) => !starred.has(id)));
+    const reads = [...readIds].map((id) => this.items.get(id)?.v).filter((v): v is Float32Array => Boolean(v));
     const next = new Set<string>();
-    if (stars.length >= MIN_STARS) {
+    if (stars.length >= MIN_STARS || stars.length + reads.length >= MIN_STARS * 2) {
       const since = Date.now() - RECENT_MS;
       const scored: [string, number][] = [];
       for (const [id, e] of this.items) {
-        if (e.at < since || starred.has(id)) continue;
+        if (e.at < since || starred.has(id) || readIds.has(id)) continue;
         // The average of the three closest stars: near one oddball star isn't enough.
-        const sims = stars.map((s) => dot(e.v, s)).sort((a, b) => b - a);
-        const top = sims.slice(0, 3);
-        scored.push([id, top.reduce((a, b) => a + b, 0) / top.length]);
+        const fromStars = stars.length ? Embeddings.closest3(e.v, stars) : 0;
+        const fromReads = reads.length ? Embeddings.closest3(e.v, reads) - READ_DISCOUNT : 0;
+        scored.push([id, Math.max(fromStars, fromReads)]);
       }
       scored.sort((a, b) => b[1] - a[1]);
       const share = typeof state.share === 'number' && state.share > 0 && state.share <= 50 ? state.share / 100 : LIKELY_SHARE;
@@ -328,8 +338,8 @@ export class Embeddings {
     const unset = [...now].filter((id) => !next.has(id));
     if (set.length || unset.length) {
       await this.app.likelySave(set, unset);
-      log(`likely interesting: ${next.size} flagged (+${set.length} -${unset.length}) from ${stars.length} stars`);
+      log(`likely interesting: ${next.size} flagged (+${set.length} -${unset.length}) from ${stars.length} stars and ${reads.length} read in full`);
     }
-    await this.rescoreUnlikely(state, stars, next);
+    await this.rescoreUnlikely(state, stars, reads, next);
   }
 }

@@ -425,7 +425,7 @@ export function registerAi(app: App) {
       .all<JobRow>();
     const prompts = await loadPrompts(c.env);
     // Read only when there is work to hand out, and only with the switch on.
-    const myTags = settings.myTagsToAi ? await ownTagLabels(c.env) : [];
+    const myTags = settings.myTagsToAi ? await ownTagLabels(c.env, settings.myTagMeanings) : null;
     const model = (await loadModelMode(c.env)) === 'split' ? await pickSplitModel(c.env) : null;
     const allowance = await searchAllowance(c.env);
     let searchesLeft = allowance.summaries;
@@ -557,7 +557,7 @@ export function registerAi(app: App) {
       : { results: [] as JobRow[] };
     const prompt = withMyTagRules(
       withAdvertRules(fillPrompt(trial.prompt_body, settings.categories, settings.interests), settings.adverts),
-      settings.myTagsToAi ? await ownTagLabels(c.env) : [],
+      settings.myTagsToAi ? await ownTagLabels(c.env, settings.myTagMeanings) : null,
     );
     const job: TrialJob = {
       trialId: trial.id,

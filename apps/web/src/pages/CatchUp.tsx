@@ -14,6 +14,7 @@ const KEEP_LABEL: Record<NonNullable<CatchUpItem['keep']>, string> = {
   likely: 'Likely interesting',
   saved: 'a saved page',
   source: 'a source you often read',
+  always: 'a source you always keep',
 };
 
 /** "2 Likely interesting", "1 from a story you follow": the kept-in-inbox line. */
@@ -23,6 +24,7 @@ const KEEP_COUNT: Record<NonNullable<CatchUpItem['keep']> | 'deep' | 'mine', (n:
   likely: (n) => `${n} Likely interesting`,
   saved: (n) => `${n} saved ${n === 1 ? 'page' : 'pages'}`,
   source: (n) => `${n} from sources you often read`,
+  always: (n) => `${n} from sources you always keep`,
   deep: (n) => `${n} left for Normal and Deep`,
 };
 
@@ -201,6 +203,17 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
       setError(err instanceof Error ? err.message : 'Could not finish it');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function answerSource(sourceId: string, name: string, keep: boolean) {
+    if (!cu) return;
+    try {
+      const r = await api.catchUpSource(cu.id, sourceId, keep);
+      setCu(r.catchUp);
+      setTagNote(keep ? `${name} will always stay in your inbox. Change it on its source page.` : `Okay, ${name} stays as it is and won’t be suggested again.`);
+    } catch (err) {
+      setTagNote(err instanceof Error ? err.message : 'Could not save that');
     }
   }
 
@@ -440,8 +453,24 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
           )}
         </section>
 
-        {(cu.tagSuggestions.length > 0 || tagNote) && (
+        {(cu.tagSuggestions.length > 0 || (cu.sourceSuggestions?.length ?? 0) > 0 || tagNote) && (
           <section className="rv-sec">
+            {(cu.sourceSuggestions ?? []).map((sg) => (
+              <div key={sg.sourceId} className="cu-suggest">
+                <span>
+                  You {[sg.kept > 0 && `kept ${plural(sg.kept, 'article')}`, sg.read > 0 && `read ${plural(sg.read, 'article')} in full`].filter(Boolean).join(' and ')} from{' '}
+                  <b>{sg.name}</b> that were in themes lately. Always keep it in your inbox, out of the catch-up?
+                </span>
+                <div className="inline">
+                  <button className="btn btn--primary btn--small" onClick={() => void answerSource(sg.sourceId, sg.name, true)}>
+                    Always keep
+                  </button>
+                  <button className="btn btn--ghost btn--small" onClick={() => void answerSource(sg.sourceId, sg.name, false)}>
+                    No thanks
+                  </button>
+                </div>
+              </div>
+            ))}
             {cu.tagSuggestions.map((sg) => {
               const name = tagNames[sg.key] ?? sg.tag;
               return (

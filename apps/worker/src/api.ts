@@ -1130,6 +1130,7 @@ app.post('/api/sources/:id', async (c) => {
     }
   }
   if (typeof input.name === 'string' && input.name.trim()) set('name = ?', input.name.trim().slice(0, 200));
+  if (input.catchUp === 'keep' || input.catchUp === 'no' || input.catchUp === null) set('catchup = ?', input.catchUp);
   if (input.keySentences === 'auto' || input.keySentences === 'always' || input.keySentences === 'never')
     set('key_sentences = ?', input.keySentences === 'auto' ? null : input.keySentences);
   // The rest only mean something for feeds and websites.
