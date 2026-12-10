@@ -5732,13 +5732,6 @@ a.chip { text-decoration: none; }
   background: var(--bg);
   border-radius: 8px;
 }
-.tv-fp__brief {
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-.tv-fp__brief a {
-  color: var(--ink);
-}
 .tv-fp__left {
   background: var(--amber-tint);
   color: var(--amber-deep);
@@ -6113,4 +6106,15 @@ a.chip { text-decoration: none; }
   position: static;
   transform: none;
   width: auto;
+}
+
+@media (min-width: 860px) {
+  .tv-fp__top--alone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tv-fp__top--alone .tv-fp__lead {
+    border-right: 0;
+    padding-right: 0;
+    max-width: 900px;
+  }
 }
