@@ -1,6 +1,6 @@
 import type { ItemSummary, KeyKind } from '@newsletterapp/shared';
 import { DEFAULT_KEY_KINDS, KEY_KINDS } from '@newsletterapp/shared';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { kindDot } from '../keySentences';
 
@@ -550,15 +550,46 @@ function FrontView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
     const lead = rest.find((i) => i.story?.followed) ?? rest[0] ?? null;
     const leadStory = lead?.story ? stories.find((s) => s.key === `s:${lead.story!.id}`) : undefined;
     const used = new Set<string>([lead?.id ?? '', ...(leadStory?.items.map((i) => i.id) ?? [])]);
-    const side = rest.filter((i) => !used.has(i.id) && band(i) === 'read').slice(0, 3);
+    // Beside the lead: strong single articles that aren't part of a story further down.
+    const inStories = new Set(stories.flatMap((g) => g.items.map((i) => i.id)));
+    const side = rest.filter((i) => !used.has(i.id) && !inStories.has(i.id) && band(i) === 'read').slice(0, 3);
     side.forEach((i) => used.add(i.id));
-    const otherStories = stories.filter((s) => s !== leadStory && s.items.some((i) => !used.has(i.id)));
-    otherStories.forEach((s) => s.items.forEach((i) => used.add(i.id)));
-    const briefs = rest.filter((i) => !used.has(i.id));
-    return { lead, leadStory, side, otherStories, comics, briefs, leftOut };
+    // Everything else stays in stories all the way down: real stories, then articles
+    // sharing a tag as a topic, then each remaining article as a story of its own.
+    const blocks: (Story & { kind: 'story' | 'topic' | 'single' })[] = stories
+      .filter((g) => g !== leadStory)
+      .map((g) => ({ ...g, kind: 'story' as const }));
+    blocks.forEach((g) => g.items.forEach((i) => used.add(i.id)));
+    const left = rest.filter((i) => !used.has(i.id));
+    const tagN = new Map<string, number>();
+    for (const i of left) for (const t of i.tags) tagN.set(t, (tagN.get(t) ?? 0) + 1);
+    for (const [tag] of [...tagN.entries()].filter((e) => e[1] > 1).sort((a, b) => b[1] - a[1])) {
+      const group = left.filter((i) => !used.has(i.id) && i.tags.includes(tag));
+      if (group.length < 2) continue;
+      group.forEach((i) => used.add(i.id));
+      blocks.push({ key: `t:${tag}`, title: `#${tag}`, followed: false, items: group, kind: 'topic' });
+    }
+    for (const i of left) if (!used.has(i.id)) blocks.push({ key: i.id, title: i.category ?? source(i), followed: false, items: [i], kind: 'single' });
+    const rank = (g: Story) => (g.followed ? 1000 : 0) + Math.max(...g.items.map(interest)) + Math.min(6, g.items.length - 1);
+    blocks.sort((a, b) => rank(b) - rank(a));
+    return { lead, leadStory, side, blocks, comics, leftOut };
   }, [items]);
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const { lead } = plan;
+  const comicsBlock = plan.comics.length > 0 && (
+          <div className="tv-fp__col">
+            <div className="tv-fp__label">Funnies and pictures</div>
+            <div className="tv-fp__pics">
+              {plan.comics.slice(0, 4).map((i) => (
+                <Link key={i.id} to={`/item/${i.id}`} className={`tv-fp__pic${i.readAt ? ' tv-done' : ''}`}>
+                  <img src={i.leadImage!.src} alt={i.leadImage!.alt ?? i.subject} loading="lazy" referrerPolicy="no-referrer" />
+                  <span>{i.subject}</span>
+                </Link>
+              ))}
+            </div>
+            <GroupRead items={plan.comics} actions={actions} label="pictures" text="Seen them, mark read" />
+          </div>
+        );
   return (
     <div className="tv-fp">
       <div className="tv-fp__mast">
@@ -567,7 +598,7 @@ function FrontView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
         <span className="tv-muted tv-small">{items.length} articles</span>
       </div>
       {lead && (
-        <div className="tv-fp__top">
+        <div className={`tv-fp__top${plan.side.length ? '' : ' tv-fp__top--alone'}`}>
           <div className="tv-fp__lead">
             {plan.leadStory && (
               <span className="tv-fp__kicker">
@@ -610,54 +641,39 @@ function FrontView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
         </div>
       )}
       <div className="tv-fp__grid">
-        {plan.otherStories.map((s) => (
-          <div key={s.key} className="tv-fp__col">
-            <div className="tv-fp__label">Story · {s.title}</div>
-            <Headline item={s.items[0]!} actions={actions} size="big" />
-            {aiLine(s.items[0]!) && <p className="tv-fp__blurb">{firstSentence(aiLine(s.items[0]!))}</p>}
-            {s.items.length > 1 && (
-              <div className="tv-fp__more">
-                <b>More:</b>{' '}
-                {s.items.slice(1).map((i, n, all) => (
-                  <span key={i.id}>
-                    <Link to={`/item/${i.id}`}>{source(i)}</Link>
-                    {n < all.length - 1 ? ', ' : ''}
-                  </span>
-                ))}
+        {plan.blocks.map((g, n) => (
+          <Fragment key={g.key}>
+            {n === 3 && comicsBlock}
+            <div className={`tv-fp__col${g.items.every((i) => i.readAt) ? ' tv-done' : ''}`}>
+              <div className="tv-fp__label">
+                {g.kind === 'story' ? `${g.followed ? 'Story you follow' : 'Story'} · ${g.title}` : g.kind === 'topic' ? `Topic · ${g.title}` : g.title}
               </div>
-            )}
-          </div>
-        ))}
-        {plan.comics.length > 0 && (
-          <div className="tv-fp__col">
-            <div className="tv-fp__label">Funnies and pictures</div>
-            <div className="tv-fp__pics">
-              {plan.comics.slice(0, 4).map((i) => (
-                <Link key={i.id} to={`/item/${i.id}`} className={`tv-fp__pic${i.readAt ? ' tv-done' : ''}`}>
-                  <img src={i.leadImage!.src} alt={i.leadImage!.alt ?? i.subject} loading="lazy" referrerPolicy="no-referrer" />
-                  <span>{i.subject}</span>
-                </Link>
-              ))}
+              <Headline item={g.items[0]!} actions={actions} size={n < 3 ? 'big' : 'mid'} />
+              {aiLine(g.items[0]!) && <p className="tv-fp__blurb">{firstSentence(aiLine(g.items[0]!))}</p>}
+              {band(g.items[0]!) === 'read' && g.items[0]!.keyLines?.[0] && (
+                <KeyLine kind={g.items[0]!.keyLines[0].kind} quote={g.items[0]!.keyLines[0].quote} />
+              )}
+              {g.items.length > 1 && (
+                <>
+                  <div className="tv-fp__more">
+                    <b>More:</b>{' '}
+                    {g.items.slice(1).map((i, m, all) => (
+                      <span key={i.id}>
+                        <Link to={`/item/${i.id}`} className={i.readAt ? 'tv-done' : ''} title={i.subject}>
+                          {g.kind === 'topic' ? i.subject : source(i)}
+                        </Link>{' '}
+                        <span className="tv-muted">({BAND_LABEL[band(i)].toLowerCase()})</span>
+                        {m < all.length - 1 ? ', ' : ''}
+                      </span>
+                    ))}
+                  </div>
+                  <GroupRead items={g.items} actions={actions} label={g.title} text={`Mark the ${g.kind === 'topic' ? 'topic' : 'story'} read`} />
+                </>
+              )}
             </div>
-            <GroupRead items={plan.comics} actions={actions} label="pictures" text="Seen them, mark read" />
-          </div>
-        )}
-        {plan.briefs.length > 0 && (
-          <div className="tv-fp__col">
-            <div className="tv-fp__label">In brief</div>
-            {plan.briefs.map((i) => (
-              <div key={i.id} className={`tv-fp__brief${i.readAt ? ' tv-done' : ''}`}>
-                <Link to={`/item/${i.id}`}>
-                  <b>{i.subject}.</b>
-                </Link>{' '}
-                <span className="tv-muted">
-                  {firstSentence(aiLine(i))} ({source(i)})
-                </span>
-              </div>
-            ))}
-            <GroupRead items={plan.briefs} actions={actions} label="in brief" text="Mark the briefs read" />
-          </div>
-        )}
+          </Fragment>
+        ))}
+        {plan.blocks.length < 4 && comicsBlock}
       </div>
       {plan.leftOut.length > 0 && (
         <div className="tv-fp__left">
