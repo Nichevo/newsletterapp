@@ -576,20 +576,27 @@ function FrontView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
   }, [items]);
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const { lead } = plan;
-  const comicsBlock = plan.comics.length > 0 && (
-          <div className="tv-fp__col">
-            <div className="tv-fp__label">Funnies and pictures</div>
-            <div className="tv-fp__pics">
-              {plan.comics.slice(0, 4).map((i) => (
-                <Link key={i.id} to={`/item/${i.id}`} className={`tv-fp__pic${i.readAt ? ' tv-done' : ''}`}>
-                  <img src={i.leadImage!.src} alt={i.leadImage!.alt ?? i.subject} loading="lazy" referrerPolicy="no-referrer" />
-                  <span>{i.subject}</span>
-                </Link>
-              ))}
-            </div>
-            <GroupRead items={plan.comics} actions={actions} label="pictures" text="Seen them, mark read" />
-          </div>
-        );
+  // Pictures (comics, charts) at full size, one at a time, spread through the paper:
+  // one after every few stories, any left over at the end.
+  const PICTURE_EVERY = 3;
+  const picture = (i: ItemSummary) => (
+    <figure key={`pic-${i.id}`} className={`tv-fp__picture${i.readAt ? ' tv-done' : ''}`}>
+      <div className="tv-fp__label">
+        {i.category ?? 'Picture'} · {source(i)}
+      </div>
+      <Link to={`/item/${i.id}`} className="tv-fp__title">
+        {i.subject}
+      </Link>
+      <Link to={`/item/${i.id}`} className="tv-fp__picimg">
+        <img src={i.leadImage!.src} alt={i.leadImage!.alt ?? i.subject} title={i.leadImage!.title ?? undefined} loading="lazy" referrerPolicy="no-referrer" />
+      </Link>
+      {i.leadImage!.title && <figcaption>{i.leadImage!.title}</figcaption>}
+      <ReadButton item={i} actions={actions} small />
+    </figure>
+  );
+  const picsAfter = (n: number) => ((n + 1) % PICTURE_EVERY === 0 ? plan.comics[(n + 1) / PICTURE_EVERY - 1] : undefined);
+  const picsShown = Math.min(plan.comics.length, Math.floor(plan.blocks.length / PICTURE_EVERY));
+  const leftoverPics = plan.comics.slice(picsShown);
   return (
     <div className="tv-fp">
       <div className="tv-fp__mast">
@@ -643,7 +650,6 @@ function FrontView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
       <div className="tv-fp__grid">
         {plan.blocks.map((g, n) => (
           <Fragment key={g.key}>
-            {n === 3 && comicsBlock}
             <div className={`tv-fp__col${g.items.every((i) => i.readAt) ? ' tv-done' : ''}`}>
               <div className="tv-fp__label">
                 {g.kind === 'story' ? `${g.followed ? 'Story you follow' : 'Story'} · ${g.title}` : g.kind === 'topic' ? `Topic · ${g.title}` : g.title}
@@ -671,9 +677,10 @@ function FrontView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
                 </>
               )}
             </div>
+            {picsAfter(n) && picture(picsAfter(n)!)}
           </Fragment>
         ))}
-        {plan.blocks.length < 4 && comicsBlock}
+        {leftoverPics.map(picture)}
       </div>
       {plan.leftOut.length > 0 && (
         <div className="tv-fp__left">
