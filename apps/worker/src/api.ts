@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { registerDeleting } from './deleting';
 import { adInfo, registerAdverts } from './adverts';
+import { attachReturns, registerReturns, startReturn, stopReturn } from './returns';
 import { loadTagEdits, registerMyTags, tagCountsFor, tagEditInfo } from './my-tags';
 import { canMergeAway, emptyDepth, DEFAULT_OLD_LINK_DAYS, DEFAULT_REDDIT_COMMENTS, OLD_LINK_CHOICES, REDDIT_COMMENT_CHOICES, isKeyKind, KEY_FILTER_TOKEN as KEY_TOKEN, normalizePostFilter, parseFilterSet, tagKey, SAVE_LOCAL_PART, type FileFilter, type KeyMark, type SaveAddressInfo } from '@newsletterapp/shared';
 import type {
@@ -142,6 +143,7 @@ registerKeyStats(app);
 registerDeleting(app);
 registerAdverts(app);
 registerMyTags(app);
+registerReturns(app, loadItemsById);
 
 // ---------- Items ----------
 
@@ -180,6 +182,18 @@ async function loadItem(env: Env, id: string): Promise<ItemSummary | null> {
   if (!row) return null;
   const settings = await loadSettings(env);
   return toItemSummary(row, settings.aiByKind, settings.aiOffCategories);
+}
+
+/** Several items by id (in no particular order), e.g. the Back again strip's. */
+async function loadItemsById(env: Env, ids: string[]): Promise<ItemSummary[]> {
+  if (!ids.length) return [];
+  const [rows, settings] = await Promise.all([
+    env.DB.prepare(`${ITEM_SELECT} WHERE items.id IN (${ids.map(() => '?').join(',')})`)
+      .bind(...ids)
+      .all<ItemSelectRow>(),
+    loadSettings(env),
+  ]);
+  return rows.results.map((r) => toItemSummary(r, settings.aiByKind, settings.aiOffCategories));
 }
 
 /** The Type filter: Reddit, YouTube and GitHub feeds have their own types; "feed" is every other feed. */
@@ -342,6 +356,8 @@ app.get('/api/items', async (c) => {
       }
     }
   }
+  // When saved and starred articles come back (one read per row, only on those two lists).
+  if (view === 'saved' || view === 'interesting') await attachReturns(c.env, summaries);
   const body: ItemListResponse = {
     items: summaries,
     nextCursor:
@@ -531,6 +547,7 @@ app.get('/api/items/:id', async (c) => {
   if (item.tags.length) item.tagCounts = counts;
   Object.assign(item, tagEditInfo(item.tags, edits));
   item.ads = await adInfo(c.env, item.id, item.advert);
+  await attachReturns(c.env, [item]);
   return c.json(item);
 });
 
@@ -790,7 +807,11 @@ app.post('/api/items/:id/:action', async (c) => {
     }
   }
   if (def.event) await logEvent(c.env, id, def.event);
+  // Bring back later: a save or a star sets a date (Settings > Reading); taking both off clears it.
+  if (action === 'save' || action === 'interesting') await startReturn(c.env, id, action === 'save' ? 'saved' : 'starred', now());
+  else if (action === 'unsave' || action === 'uninteresting') await stopReturn(c.env, id);
   const item = await loadItem(c.env, id);
+  if (item) await attachReturns(c.env, [item]);
   return item ? c.json(item) : c.json({ error: 'not found' }, 404);
 });
 

@@ -99,6 +99,8 @@ import type {
   ItemListResponse,
   ItemSort,
   ItemSummary,
+  BackAgainEntry,
+  BringBack,
   ItemView,
   Me,
   ReadingEventInput,
@@ -210,6 +212,15 @@ export const api = {
   /** Add ({ add }) or take off ({ remove }) one of an item's tags by hand. */
   editTag: (id: string, edit: { add: string } | { remove: string }) => post<TagEditResult>(`/api/items/${id}/tags`, edit),
   /** Your say on adverts: true marks it one, false says it isn't (the AI never flags it again). */
+  /** Bring back later: set or change the date (ms), or null for "don't bring this one back". */
+  setBringBack: (id: string, dueAt: number | null) => put<{ bringBack: BringBack | null }>(`/api/items/${id}/bring-back`, { dueAt }),
+  /** Saved and starred articles that are due back (the inbox's Back again strip). */
+  backAgain: () => get<{ entries: BackAgainEntry[] }>('/api/back-again'),
+  /** Done (or opened), Undo, or Again later (the same gap again, or a picked date). */
+  backAgainAction: (id: string, action: 'done' | 'later', dueAt?: number) =>
+    post<{ bringBack: BringBack }>(`/api/back-again/${id}/${action}`, dueAt === undefined ? undefined : { dueAt }),
+  /** Undo of Done or Again later: the date and gap it had before. */
+  backAgainUndo: (id: string, was: { dueAt: number; setAt: number }) => post<{ bringBack: BringBack }>(`/api/back-again/${id}/undo`, was),
   setAdvert: (id: string, advert: boolean) => post<{ ok: boolean }>(`/api/items/${id}/advert`, { advert }),
   /** The hidden end of the article wasn't an ad (true), or was after all (false). */
   setAdTailWrong: (id: string, wrong: boolean) => post<{ ok: boolean }>(`/api/items/${id}/ad-tail`, { wrong }),

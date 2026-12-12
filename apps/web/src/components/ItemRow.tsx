@@ -1,6 +1,6 @@
 import type { ItemSummary } from '@newsletterapp/shared';
 import { fileTag, KEY_KINDS } from '@newsletterapp/shared';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useDensity, useViewOptions } from './DensityToggle';
@@ -37,8 +37,11 @@ export function ItemRow({
   right,
   group,
   nested = false,
+  below,
 }: {
   item: ItemSummary;
+  /** Extra controls under the preview (e.g. the Bring back date on Saved rows); taps on them don't open or swipe the row. */
+  below?: ReactNode;
   left: SwipeAction;
   right: SwipeAction;
   group?: RowGroup;
@@ -277,6 +280,11 @@ export function ItemRow({
           </ul>
         )}
         {expanded && opts.expandedWhy && item.whyItMatters && <span className="row__why">Why it matters: {item.whyItMatters}</span>}
+        {below && (
+          <div className="row__below" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+            {below}
+          </div>
+        )}
         {showTags && (
           <div className="row__tags">
             {item.file && <span className="chip chip--file">{fileTag(item.file)}</span>}

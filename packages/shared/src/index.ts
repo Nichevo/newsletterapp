@@ -151,7 +151,43 @@ export interface ItemSummary {
   keySentences: 'done' | 'waiting' | null;
   /** The key sentences, in reading order, when the list was asked for them (keys=1). */
   keyLines?: { kind: KeyKind; quote: string }[];
+  /**
+   * When it comes back up in the inbox's Back again strip (see BringBack). Only on a
+   * single item and on the Saved and Interesting lists; null when no date is set.
+   */
+  bringBack?: BringBack | null;
 }
+
+/** A saved or starred article's date to come back (Settings > Reading > Bring back later). */
+export interface BringBack {
+  /** What set it going: a save, a star, or a date picked by hand on an article that is neither. */
+  kind: 'saved' | 'starred' | 'picked';
+  /** When it comes back; null = it won't (you chose "Don't bring this one back"). */
+  dueAt: number | null;
+  /** When the date was set; Again later counts the same gap again from now. */
+  setAt: number;
+  /** Done in the Back again strip (or opened from it): it won't show there again. */
+  doneAt: number | null;
+}
+
+/** One article in the inbox's Back again strip. */
+export interface BackAgainEntry {
+  item: ItemSummary;
+  bringBack: BringBack;
+}
+
+/** Choices for Settings > Reading > Bring back later, in days (0 = off). */
+export const BRING_BACK_SAVED_CHOICES = [0, 7, 14, 30, 90] as const;
+export const BRING_BACK_STARRED_CHOICES = [0, 30, 90, 180, 365] as const;
+
+export interface BringBackSettings {
+  /** Days until a saved article comes back (0 = saved articles don't come back unless you pick a date). */
+  savedDays: number;
+  /** Days until a starred article comes back (0 = off). */
+  starredDays: number;
+}
+
+export const DEFAULT_BRING_BACK: BringBackSettings = { savedDays: 14, starredDays: 90 };
 
 /** Adverts on one item (the reader's banner and its hidden ad at the end). */
 export interface AdInfo {
@@ -773,6 +809,8 @@ export interface AppSettings {
    * until changed from the defaults.
    */
   swipe?: SwipeDistances | null;
+  /** How long until saved and starred articles come back up (the inbox's Back again strip). */
+  bringBack: BringBackSettings;
 }
 
 /** How far (px) a pull goes before a swipe counts, and before it becomes the long swipe. */
@@ -848,6 +886,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   myTagsToAi: true,
   myTagMeanings: {},
   swipe: null,
+  bringBack: DEFAULT_BRING_BACK,
 };
 
 // ---------- Lead stories (Top of the week; the old daily digest) ----------

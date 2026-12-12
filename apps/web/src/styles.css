@@ -6132,3 +6132,125 @@ a.chip { text-decoration: none; }
   max-width: 70ch;
   text-align: center;
 }
+
+/* Bring back later: the date line, its sheet, and the inbox's Back again strip */
+.bbline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.bbline--on {
+  color: var(--teal-ink);
+}
+
+.bbline__change {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bbline__change:empty {
+  display: none;
+}
+
+.bbsheet__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bbsheet__grid .btn {
+  min-height: 44px;
+  justify-content: center;
+}
+
+.bbsheet__date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bbsheet__date .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.backagain {
+  margin: 8px 0;
+  border: 1px solid var(--border-strong);
+  background: var(--teal-tint);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.backagain__head {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backagain__fold {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.backagain__row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.backagain__why {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.backagain__title {
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.backagain__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.backagain__undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.row__below {
+  display: flex;
+  align-self: flex-start;
+}

@@ -155,6 +155,7 @@ export function SettingsPage({
       {error && <div className="error">{error}</div>}
 
       <ReadingSection />
+      {settings && <BringBackSection settings={settings} onSave={save} />}
       {settings && <RankingSection settings={settings} onSave={save} />}
       {settings && <StoriesSection settings={settings} onSave={save} />}
       {settings && <ReviewsSection settings={settings} onSave={save} />}
@@ -495,6 +496,50 @@ function TagMeaning({ tag, value, onSave }: { tag: NonNullable<MyTagStats['mine'
         onChange={(e) => setText(e.target.value)}
         onBlur={() => text.trim() !== value && void onSave(text.trim())}
       />
+    </div>
+  );
+}
+
+/** Bring back later: how long until saved and starred articles come back up in the inbox. */
+function BringBackSection({ settings, onSave }: { settings: AppSettings; onSave: (p: Partial<AppSettings>) => Promise<void> }) {
+  const b = settings.bringBack;
+  return (
+    <div className="section">
+      <span className="label">Bring back later</span>
+      <section className="card">
+        <Choice
+          label="Saved articles come back after"
+          value={b.savedDays}
+          options={[
+            [0, 'Off'],
+            [7, '1w'],
+            [14, '2w'],
+            [30, '1m'],
+            [90, '3m'],
+          ]}
+          onChange={(v) => void onSave({ bringBack: { ...b, savedDays: v } })}
+          width={230}
+        />
+        <Choice
+          label="Starred articles come back after"
+          value={b.starredDays}
+          options={[
+            [0, 'Off'],
+            [30, '1m'],
+            [90, '3m'],
+            [180, '6m'],
+            [365, '1y'],
+          ]}
+          onChange={(v) => void onSave({ bringBack: { ...b, starredDays: v } })}
+          width={230}
+        />
+        <span className="hint">
+          When the time comes, they wait in a small Back again box at the top of the inbox until you open them, tap Done, or put
+          them off again. These are only the starting choice: after Save or Star, tap Change on the note (or the date under the
+          title in the reader) to pick another time for that one article, such as the end of the year. Changing these only affects
+          articles you save or star from now on. (w = weeks, m = months, y = year)
+        </span>
+      </section>
     </div>
   );
 }
