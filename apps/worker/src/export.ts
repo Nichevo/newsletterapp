@@ -24,6 +24,7 @@ export const EXPORT_TABLES = [
   'security_events',
   // Adverts: the AI's calls and yours.
   'item_ads',
+  'item_returns',
   // Tags you added or took off by hand.
   'tag_edits',
 ] as const;

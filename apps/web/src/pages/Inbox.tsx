@@ -12,6 +12,7 @@ import { DensityToggle, useDensity, useViewOptions } from '../components/Density
 import { keysShown, kindDot } from '../keySentences';
 import { FilterBar, type Filters } from '../components/FilterBar';
 import { ItemRow, type RowGroup, type SwipeAction } from '../components/ItemRow';
+import { BackAgainStrip, BringBackLine, BringBackSheet, savedToastText } from '../components/BringBack';
 import { getSwipeReadSide, setViewOptions } from '../prefs';
 import { todayLabel } from '../format';
 import { IconPlus, IconRefresh, IconSearch, IconSparkle } from '../icons';
@@ -387,6 +388,18 @@ export function InboxPage({
     }
   }
 
+  // The Change sheet from the "Saved · back in 2 weeks" note.
+  const [bbPick, setBbPick] = useState<ItemSummary | null>(null);
+  async function pickBringBack(item: ItemSummary, dueAt: number | null) {
+    setBbPick(null);
+    try {
+      const r = await api.setBringBack(item.id, dueAt);
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, bringBack: r.bringBack } : i)));
+    } catch {
+      showToast('Could not change the date');
+    }
+  }
+
   async function toggleSave(item: ItemSummary) {
     const action = item.savedAt ? 'unsave' : 'save';
     patch({ ...item, savedAt: item.savedAt ? null : Date.now() });
@@ -395,6 +408,15 @@ export function InboxPage({
       if (mode === 'saved' && !updated.savedAt) remove(item.id);
       else patch(updated);
       onChanged();
+      // Bring back later: say when it comes back, with Change for this one article.
+      if (action === 'save')
+        showToast(savedToastText('Saved', updated.bringBack), undefined, 6000, {
+          label: 'Change',
+          run: () => {
+            setToast(null);
+            setBbPick(updated);
+          },
+        });
     } catch {
       patch(item);
     }
@@ -595,6 +617,8 @@ export function InboxPage({
 
       {error && <div className="error">{error}</div>}
 
+      {mode === 'inbox' && <BackAgainStrip />}
+
       {trial !== 'list' && items.length > 0 && <TrialViews view={trial} items={items} actions={trialActions} />}
 
       <div className="list" hidden={trial !== 'list'}>
@@ -607,6 +631,14 @@ export function InboxPage({
               group={group}
               left={readSide === 'left' ? readAction(i) : saveAction(i)}
               right={readSide === 'right' ? readAction(i) : saveAction(i)}
+              below={
+                mode !== 'inbox' && i.bringBack ? (
+                  <BringBackLine
+                    item={i}
+                    onChange={(bringBack) => setItems((prev) => prev.map((x) => (x.id === i.id ? { ...x, bringBack } : x)))}
+                  />
+                ) : undefined
+              }
             />
           );
           if (others.length === 0) return row(item);
@@ -702,6 +734,7 @@ export function InboxPage({
           )}
         </div>
       )}
+      {bbPick && <BringBackSheet dueAt={bbPick.bringBack?.dueAt ?? null} onPick={(d) => void pickBringBack(bbPick, d)} onClose={() => setBbPick(null)} />}
       {toast && (
         <div className="toast" role="status">
           {toast.text}

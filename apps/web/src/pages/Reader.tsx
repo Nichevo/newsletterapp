@@ -2,6 +2,7 @@ import type { AskPreset, CatchUpThemeRef, FetchPageStatus, Highlight, ItemBody, 
 import { fileFilterOf, fileTag } from '@newsletterapp/shared';
 import { noteDeleted } from '../deleted';
 import { TagChip } from '../components/TagChip';
+import { BringBackLine, BringBackSheet, savedToastText } from '../components/BringBack';
 import { TagEditor } from '../components/TagEditor';
 import { NearLinks, StoryBanner } from '../components/StoryBanner';
 import { useKeySentences } from '../components/KeySentences';
@@ -115,6 +116,22 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     [id],
   );
 
+  // The note after Save or Star ("Saved · back in 2 weeks"), and its Change sheet.
+  const [bbToast, setBbToast] = useState<string | null>(null);
+  const [bbSheet, setBbSheet] = useState(false);
+  const bbTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(bbTimer.current), []);
+  async function pickBringBack(dueAt: number | null) {
+    setBbSheet(false);
+    if (!item) return;
+    try {
+      const r = await api.setBringBack(item.id, dueAt);
+      setItem({ ...item, bringBack: r.bringBack });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the date');
+    }
+  }
+
   async function act(
     action: 'save' | 'unsave' | 'interesting' | 'uninteresting' | 'archive' | 'unarchive' | 'read' | 'unread' | 'not_interested' | 'interested',
   ) {
@@ -124,6 +141,12 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
       setItem(updated);
       onChanged();
       if (action === 'archive') navigate(-1);
+      // Bring back later: say when it comes back, with Change.
+      if (action === 'save' || action === 'interesting') {
+        window.clearTimeout(bbTimer.current);
+        setBbToast(savedToastText(action === 'save' ? 'Saved' : 'Starred', updated.bringBack));
+        bbTimer.current = window.setTimeout(() => setBbToast(null), 6000);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
     }
@@ -212,6 +235,9 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
       {item && (
         <div className="reader__head">
           <h1>{item.subject}</h1>
+          {(item.savedAt || item.interestingAt || item.bringBack) && (
+            <BringBackLine item={item} showEmpty onChange={(bringBack) => setItem({ ...item, bringBack })} />
+          )}
           <div className="reader__chips">
             <span className="chip chip--outline">{longDate(item.receivedAt)}</span>
             {item.readAt && <span className="chip chip--outline">{readLabel(item)}</span>}
@@ -476,6 +502,23 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
       </div>
       {marks.overlays}
       {keys.overlays}
+      {bbToast && (
+        <div className="toast" role="status">
+          {bbToast}
+          <button
+            className="toast__undo"
+            onClick={() => {
+              setBbToast(null);
+              setBbSheet(true);
+            }}
+          >
+            Change
+          </button>
+        </div>
+      )}
+      {bbSheet && item && (
+        <BringBackSheet dueAt={item.bringBack?.dueAt ?? null} onPick={(d) => void pickBringBack(d)} onClose={() => setBbSheet(false)} />
+      )}
     </div>
   );
 }

@@ -1,5 +1,9 @@
 import {
   DEFAULT_CATCH_UP,
+  DEFAULT_BRING_BACK,
+  BRING_BACK_SAVED_CHOICES,
+  BRING_BACK_STARRED_CHOICES,
+  type BringBackSettings,
   type CatchUpSettings,
   DEFAULT_SETTINGS,
   INDEX_TYPES,
@@ -172,6 +176,8 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
     topLean: tu.topLean === 'newest' || tu.topLean === 'balanced' || tu.topLean === 'favourites' ? tu.topLean : bt.topLean,
     hideUnlikely: typeof tu.hideUnlikely === 'boolean' ? tu.hideUnlikely : (bt.hideUnlikely ?? false),
   };
+  const bb = (input.bringBack && typeof input.bringBack === 'object' ? input.bringBack : {}) as Partial<BringBackSettings>;
+  const bbBase = base.bringBack ?? DEFAULT_BRING_BACK;
   // Plain email addresses only, lower-case, no duplicates.
   const saveSenders = Array.isArray(input.saveSenders)
     ? [...new Set(input.saveSenders.map((x) => str(x, 200).toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))].slice(0, 20)
@@ -196,6 +202,10 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
     myTagsToAi: typeof input.myTagsToAi === 'boolean' ? input.myTagsToAi : (base.myTagsToAi ?? true),
     myTagMeanings: input.myTagMeanings === undefined ? (base.myTagMeanings ?? {}) : normalizeTagMeanings(input.myTagMeanings),
     swipe: input.swipe === undefined ? (base.swipe ?? null) : normalizeSwipe(input.swipe),
+    bringBack: {
+      savedDays: oneOf(bb.savedDays, BRING_BACK_SAVED_CHOICES, bbBase.savedDays),
+      starredDays: oneOf(bb.starredDays, BRING_BACK_STARRED_CHOICES, bbBase.starredDays),
+    },
   };
 }
 
