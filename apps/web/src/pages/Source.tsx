@@ -1,3 +1,4 @@
+import { SourceBiasCard } from '../components/Bias';
 import { canMergeAway, depthTotal, depthValue, findDoubles, sourceVerdict } from '@newsletterapp/shared';
 import type { AiMode, AppSettings, DiscoverResult, FullTextMode, Source, SourceActivity, SourceDepthDetail, SourceUpdate } from '@newsletterapp/shared';
 import { DepthBar, DepthLegend, VerdictPill, valueColour } from '../components/DepthBar';
@@ -184,6 +185,10 @@ export function SourcePage() {
           )}
 
           {canMergeAway(source) && <MergeInto source={source} others={allSources} />}
+
+          <div className="section">
+            <SourceBiasCard sourceId={source.id} />
+          </div>
 
           <div className="section">
             <span className="label">Category<Help topic="srcCategory" /></span>

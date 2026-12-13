@@ -1,4 +1,11 @@
 import type {
+  BalanceDays,
+  BalanceStats,
+  BiasMap,
+  BiasSettings,
+  ItemBiasHint,
+  SourceBiasDetail,
+  SourceBiasInput,
   MyTagStats,
   TagEditResult,
   AppLogView,
@@ -196,6 +203,9 @@ export const api = {
     keys?: boolean;
     /** Page size (server default 50, at most 200). */
     limit?: number;
+    /** The source's lean ("left|centre") and establishment ("pro"). */
+    lean?: string | null;
+    estab?: string | null;
   }) => {
     const q = new URLSearchParams({ view: params.view, sort: params.sort });
     if (params.limit) q.set('limit', String(params.limit));
@@ -203,6 +213,8 @@ export const api = {
     if (params.kind) q.set('kind', params.kind);
     if (params.source) q.set('source', params.source);
     if (params.category) q.set('category', params.category);
+    if (params.lean) q.set('lean', params.lean);
+    if (params.estab) q.set('estab', params.estab);
     if (params.cursor) q.set('cursor', params.cursor);
     return get<ItemListResponse>(`/api/items?${q}`);
   },
@@ -244,6 +256,16 @@ export const api = {
       keepalive: true,
     }).catch(() => undefined);
   },
+  // Lean and establishment ratings (bias.ts on the server).
+  biasMap: () => get<BiasMap>('/api/bias/sources'),
+  biasSettings: () => get<BiasSettings>('/api/bias/settings'),
+  saveBiasSettings: (patch: Partial<BiasSettings>) => put<BiasSettings>('/api/bias/settings', patch),
+  sourceBias: (id: string) => get<SourceBiasDetail>(`/api/sources/${id}/bias`),
+  setSourceBias: (id: string, input: SourceBiasInput) => put<{ ok: boolean }>(`/api/sources/${id}/bias`, input),
+  rateSourceBias: (id: string) => post<{ ok: boolean }>(`/api/sources/${id}/bias/rate`),
+  itemBias: (id: string) => get<ItemBiasHint | null>(`/api/items/${id}/bias`),
+  itemBiasWrong: (id: string, wrong: boolean) => post<{ ok: boolean }>(`/api/items/${id}/bias/wrong`, { wrong }),
+  balanceStats: (days: BalanceDays) => get<BalanceStats>(`/api/stats/balance?days=${days}`),
   sourceDepth: (id: string) => get<SourceDepthDetail>(`/api/sources/${id}/depth`),
   topicSkips: (fresh = false) => get<TopicSkips>(`/api/stats/topic-skips${fresh ? '?fresh=1' : ''}`),
   bulkRead: (input: BulkReadInput) => post<{ changed: number }>('/api/items/bulk-read', { ...input, device: isPhone() }),

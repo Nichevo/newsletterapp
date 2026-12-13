@@ -1,3 +1,4 @@
+import { ReaderBias } from '../components/Bias';
 import type { AskPreset, CatchUpThemeRef, FetchPageStatus, Highlight, ItemBody, ItemHighlights, ItemSummary, UnsubscribeResult } from '@newsletterapp/shared';
 import { fileFilterOf, fileTag } from '@newsletterapp/shared';
 import { noteDeleted } from '../deleted';
@@ -235,6 +236,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
       {item && (
         <div className="reader__head">
           <h1>{item.subject}</h1>
+          {item.kind !== 'ai' && <ReaderBias itemId={item.id} sourceId={item.sourceId} sourceName={item.sourceName ?? item.fromName ?? 'its source'} />}
           {(item.savedAt || item.interestingAt || item.bringBack) && (
             <BringBackLine item={item} showEmpty onChange={(bringBack) => setItem({ ...item, bringBack })} />
           )}

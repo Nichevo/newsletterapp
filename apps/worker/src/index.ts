@@ -11,6 +11,7 @@ import { recountItemsIfDue } from './counts';
 import { runSecurityChecks } from './security';
 import { runStatusChecks } from './status';
 import { refreshProblemsSummary, tidyLog } from './problems';
+import { queueBiasRatings } from './bias';
 
 /** Must match the first cron in wrangler.jsonc; the others only check feeds. */
 const HOURLY = '5 * * * *';
@@ -34,6 +35,8 @@ export default {
       await recountItemsIfDue(env).catch((err: unknown) => console.error('recounting items failed', err));
       // Security alerts (Settings > Security alerts): HIBP's newest breach and a few detail refreshes.
       await runSecurityChecks(env).catch((err: unknown) => console.error('security checks failed', err instanceof Error ? err.message : err));
+      // Sources with enough posts wait for their lean and establishment rating from the PC.
+      await queueBiasRatings(env).catch((err: unknown) => console.error('queueing bias ratings failed', err));
     }
     await snapshotBacklog(env).catch((err: unknown) => console.error('backlog snapshot failed', err));
     await runFeedChecks(env);

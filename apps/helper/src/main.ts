@@ -35,7 +35,8 @@ import {
   splitArticle,
   toMarks,
 } from './keysentences';
-import { itemText, parseOutput } from './text';
+import { itemText, OUTPUT_SCHEMA_WITH_BIAS, parseOutput } from './text';
+import { runBias } from './bias';
 import { maxChars, updateLimits } from './limits';
 
 // The PC helper: every minute it checks in with the app, answers any
@@ -150,8 +151,8 @@ class RunError extends Error {
 }
 
 /** Runs one item, timing it and measuring the GPU's draw; a failure still reports the time it took. */
-async function run(provider: Provider, model: string, prompt: string, user: string) {
-  const { reply, seconds, watts } = await runText(provider, model, prompt, user, true);
+async function run(provider: Provider, model: string, prompt: string, user: string, schema?: object) {
+  const { reply, seconds, watts } = await runText(provider, model, prompt, user, true, schema);
   try {
     return { output: parseOutput(reply), seconds, watts };
   } catch (err) {
@@ -160,11 +161,11 @@ async function run(provider: Provider, model: string, prompt: string, user: stri
 }
 
 /** One model call, timed and metered; `json` asks for the summary JSON, otherwise plain text. */
-async function runText(provider: Provider, model: string, prompt: string, user: string, json: boolean) {
+async function runText(provider: Provider, model: string, prompt: string, user: string, json: boolean, schema?: object) {
   const started = performance.now();
   const meter = powerMeter();
   try {
-    const reply = await provider.complete(model, prompt, user, { json });
+    const reply = await provider.complete(model, prompt, user, { json, ...(schema ? { schema } : {}) });
     return { reply, seconds: (performance.now() - started) / 1000, watts: meter.stop() };
   } catch (err) {
     throw new RunError(err instanceof Error ? err.message : String(err), (performance.now() - started) / 1000, meter.stop());
@@ -324,6 +325,8 @@ async function summariseQueue(config: HelperConfig) {
         model.name,
         searchText ? job.prompt + SEARCH_RULES : job.prompt,
         searchText ? `${userMessage(job, cfg)}\n\nWeb search results for the headline:\n${searchText}` : userMessage(job, cfg),
+        // With the lean and establishment hint asked for, hold the model to that too.
+        job.bias ? OUTPUT_SCHEMA_WITH_BIAS : undefined,
       );
       // Background and other coverage only come from search results, and only links that were in them.
       if (!searchText) {
@@ -632,6 +635,9 @@ async function tick(): Promise<number> {
   doing('key sentences');
   await asActivity('key_sentences', () => keySentences(config)).catch(failed('key sentences'));
   await asActivity('studies', () => studiesAndLinks(config)).catch(failed('studies'));
+  // Lean and establishment ratings for sources: a few short model calls, only when some are waiting.
+  doing('rating sources');
+  await runBias(config, app, providers, doing, checkAsks).catch(failed('source ratings'));
   // Weekly and monthly reviews: a few model calls and web searches, once a week.
   doing('reviews');
   await asActivity('review', () => runReview(config, app, cfg, providers, doing)).catch(failed('review'));

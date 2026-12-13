@@ -188,6 +188,12 @@ function MoreLinks({ usage }: { usage: AiUsageView | null }) {
             <span className="cardrow__sub">Colour the sentences that carry long articles: main point, evidence, example, caveat, takeaway</span>
           </div>
         </Link>
+        <Link to="/settings/ai/bias" className="cardrow">
+          <div className="cardrow__main">
+            <span className="cardrow__title">Lean and establishment</span>
+            <span className="cardrow__sub">Rate sources left to right and anti to pro establishment, article hints, dots on inbox rows</span>
+          </div>
+        </Link>
         <Link to="/settings/ai/highlights" className="cardrow">
           <div className="cardrow__main">
             <span className="cardrow__title">Highlight prompts</span>
