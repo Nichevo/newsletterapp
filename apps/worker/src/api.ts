@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { registerDeleting } from './deleting';
 import { adInfo, registerAdverts } from './adverts';
+import { attachTilts, biasWhere, registerBias } from './bias';
 import { attachReturns, registerReturns, startReturn, stopReturn } from './returns';
 import { loadTagEdits, registerMyTags, tagCountsFor, tagEditInfo } from './my-tags';
 import { canMergeAway, emptyDepth, DEFAULT_OLD_LINK_DAYS, DEFAULT_REDDIT_COMMENTS, OLD_LINK_CHOICES, REDDIT_COMMENT_CHOICES, isKeyKind, KEY_FILTER_TOKEN as KEY_TOKEN, normalizePostFilter, parseFilterSet, tagKey, SAVE_LOCAL_PART, type FileFilter, type KeyMark, type SaveAddressInfo } from '@newsletterapp/shared';
@@ -142,6 +143,7 @@ registerRefs(app);
 registerKeyStats(app);
 registerDeleting(app);
 registerAdverts(app);
+registerBias(app);
 registerMyTags(app);
 registerReturns(app, loadItemsById);
 
@@ -281,10 +283,13 @@ app.get('/api/items', async (c) => {
   if (sourceId) where.push(...sourceWhere(sourceId, binds));
   if (kind) where.push(...typeWhere(kind, binds));
   if (category) where.push(...categoryWhere(category, binds));
+  // Lean / establishment of the source (bias.ts).
+  const biasFilter = biasWhere(c.req.query('lean'), c.req.query('estab'));
+  where.push(...biasFilter);
   // Counts for the inbox header, before the cursor narrows the query: only when filtered
   // (the unfiltered totals come from /api/counts) and only on the first page.
   const countSql =
-    !cursor && (sourceId || kind || category || view === 'interesting' || view === 'likely' || view === 'unlikely' || view === 'adverts')
+    !cursor && (sourceId || kind || category || biasFilter.length || view === 'interesting' || view === 'likely' || view === 'unlikely' || view === 'adverts')
       ? `SELECT COUNT(*) AS shown, SUM(items.read_at IS NULL) AS unread ${VIEW_INDEX[view] ? `FROM items INDEXED BY ${VIEW_INDEX[view]} LEFT JOIN` : 'FROM items LEFT JOIN'} sources ON sources.id = items.source_id WHERE ${where.join(' AND ')}`
       : null;
   const countBinds = [...binds];
@@ -356,6 +361,8 @@ app.get('/api/items', async (c) => {
       }
     }
   }
+  // Articles that tilt further than their source (only with article hints on).
+  await attachTilts(c.env, summaries).catch((err: unknown) => console.error('bias tilts failed', err));
   // When saved and starred articles come back (one read per row, only on those two lists).
   if (view === 'saved' || view === 'interesting') await attachReturns(c.env, summaries);
   const body: ItemListResponse = {
@@ -1117,6 +1124,9 @@ app.post('/api/sources/:id/merge', async (c) => {
     c.env.DB.prepare('UPDATE fetch_jobs SET source_id = ? WHERE source_id = ?').bind(into, id),
     c.env.DB.prepare('UPDATE ai_runs SET source_id = ? WHERE source_id = ?').bind(into, id),
     c.env.DB.prepare('UPDATE suggestions SET source_id = ? WHERE source_id = ?').bind(into, id),
+    // Article hints move across; the kept source keeps its own lean and establishment rating.
+    c.env.DB.prepare('UPDATE item_bias SET source_id = ? WHERE source_id = ?').bind(into, id),
+    c.env.DB.prepare('DELETE FROM source_bias WHERE source_id = ?').bind(id),
     // A prompt of its own moves across unless the kept source has one.
     c.env.DB.prepare("UPDATE OR IGNORE prompts SET scope_value = ? WHERE scope = 'source' AND scope_value = ?").bind(into, id),
     c.env.DB.prepare('DELETE FROM sources WHERE id = ?').bind(id),

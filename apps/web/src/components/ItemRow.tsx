@@ -5,6 +5,9 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useDensity, useViewOptions } from './DensityToggle';
 import { TagChip } from './TagChip';
+import { BiasDots } from './Bias';
+import { useBiasMap } from '../bias';
+import { blindSpot } from '@newsletterapp/shared';
 import { keysShown, kindDot } from '../keySentences';
 import { readingMinutes, shortTime } from '../format';
 import { getLongSwipePx, getShortSwipePx, setViewOptions } from '../prefs';
@@ -167,6 +170,7 @@ export function ItemRow({
         <div className="row__meta">
           {!item.readAt && <span className="row__dot" />}
           <span className="row__source">{item.sourceName ?? item.fromName ?? item.fromEmail}</span>
+          <BiasDots sourceId={item.sourceId} tilt={item.biasTilt} />
           <span className={kindClass}>{item.platform ? PLATFORM_CHIP[item.platform] : KIND_CHIP[item.kind]}</span>
           {item.summaryIsAll && (
             <span className="chip chip--outline chip--sumall" title="The article is barely longer than its AI summary, so opening it adds little. Reading the summary counts as reading it in full.">
@@ -317,6 +321,7 @@ function GroupBar({ item, group }: { item: ItemSummary; group: RowGroup }) {
           Same news in {group.others.length} more{names.length ? ':' : ''}
         </strong>{' '}
         {names.join(', ')}
+        <GroupBlindSpot ids={[item.sourceId, ...group.others.map((o) => o.sourceId)]} />
       </span>
       <div className="row__group-bar">
         {item.story ? (
@@ -388,4 +393,13 @@ function PictureViewer({ src, alt, onClose }: { src: string; alt: string; onClos
     </div>,
     document.body,
   );
+}
+
+/** "Blind spot: no right-leaning sources" on a group whose rated sources all sit on one side. */
+function GroupBlindSpot({ ids }: { ids: (string | null)[] }) {
+  const map = useBiasMap();
+  if (!map?.settings.enabled) return null;
+  const rated = [...new Set(ids.filter((i): i is string => Boolean(i)))].map((i) => map.sources[i]).filter((v): v is [number, number] => Boolean(v));
+  const missing = blindSpot(rated);
+  return missing ? <span className="chip chip--blind">Blind spot: {missing}</span> : null;
 }

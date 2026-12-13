@@ -35,6 +35,12 @@
   --depth-summary: #6fb9b3;
   --depth-article: #0b6b66;
   --depth-kept: #d98a2b;
+  /* Lean and establishment: violet left, orange right (NZ party colours run the other way to US red/blue); magenta anti, steel blue pro. */
+  --bias-left: #5a4fcf;
+  --bias-centre: #8b9399;
+  --bias-right: #d0661f;
+  --bias-anti: #b8327a;
+  --bias-pro: #2d6f8e;
   --font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --serif: 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
   --radius: 14px;
@@ -81,6 +87,11 @@
     --depth-summary: #2f8a83;
     --depth-article: #5fd0c6;
     --depth-kept: #e6a24a;
+    --bias-left: #9d94ff;
+    --bias-centre: #7d868d;
+    --bias-right: #f39a55;
+    --bias-anti: #f07ab6;
+    --bias-pro: #6fb7d8;
   }
 }
 
@@ -6253,4 +6264,219 @@ a.chip { text-decoration: none; }
 .row__below {
   display: flex;
   align-self: flex-start;
+}
+
+/* ---------- Lean and establishment (components/Bias.tsx) ---------- */
+.biasdots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.biasdots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: block;
+}
+.biasdots__tilt {
+  font-size: 10px;
+  line-height: 1;
+}
+.biascard {
+  display: grid;
+  gap: 10px;
+}
+.biasscale {
+  display: grid;
+  gap: 4px;
+}
+.biasscale__top,
+.biasscale__ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.biasscale__top b {
+  color: var(--ink);
+}
+.biasscale__track {
+  position: relative;
+  height: 10px;
+  border-radius: 6px;
+  margin: 4px 9px;
+}
+.biasscale__track--lean {
+  background: linear-gradient(90deg, var(--bias-left), var(--bias-centre), var(--bias-right));
+}
+.biasscale__track--estab {
+  background: linear-gradient(90deg, var(--bias-anti), var(--bias-centre), var(--bias-pro));
+}
+.biasscale__track i {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 3px solid var(--ink);
+  transform: translate(-50%, -50%);
+}
+.biasscale__track i.biasscale__ref {
+  width: 12px;
+  height: 12px;
+  border: 2px dashed var(--ink);
+  background: transparent;
+}
+.splitbar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  min-width: 0;
+}
+.splitbar span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+}
+.splitbar--empty {
+  background: var(--border);
+}
+.biasrow {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.biaslegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.biaslegend i,
+.readerbias i,
+.pill__dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.biaswarn {
+  background: var(--amber-tint);
+  color: var(--amber-ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.biaswarn b {
+  display: block;
+}
+.biaswarn a {
+  color: inherit;
+}
+.biasedit {
+  display: grid;
+  gap: 8px;
+}
+.biasedit .field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.biasedit select {
+  font-size: 16px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 8px;
+}
+.readerbias {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+.readerbias__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.readerbias__chips .chip {
+  display: inline-flex;
+  align-items: center;
+}
+.readerbias__hint {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.chip--loaded {
+  text-decoration: underline wavy var(--bias-right);
+  text-underline-offset: 3px;
+}
+.chip--blind {
+  background: var(--amber-tint);
+  color: var(--amber-ink);
+  margin-left: 6px;
+  font-size: 12px;
+}
+.balancehead h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.compass {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+.compass svg {
+  max-width: 100%;
+  height: auto;
+}
+.weekbars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  height: 70px;
+  align-items: stretch;
+}
+.weekbars__col {
+  display: flex;
+  flex-direction: column;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--border);
+}
+.weekbars__col span {
+  display: block;
+}
+.weekbars__none {
+  flex: 1;
+}
+.biasrow--weeks {
+  align-items: end;
 }

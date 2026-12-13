@@ -24,6 +24,7 @@ export type ActivityKind =
   | 'suggest'
   | 'test_run'
   | 'embed'
+  | 'source_rating'
   | 'other';
 
 /** What the helper is working on, so a model call deep inside can say what it was for. */

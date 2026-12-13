@@ -513,6 +513,7 @@ interface StoryRow {
 interface StepRow {
   id: string;
   subject: string;
+  source_id: string | null;
   source_name: string | null;
   received_at: number;
   read_at: number | null;
@@ -525,7 +526,7 @@ interface StepRow {
   story_why: string | null;
 }
 
-const STEP_SELECT = `SELECT items.id, items.subject, COALESCE(sources.name, items.from_name, items.from_email) AS source_name, items.received_at,
+const STEP_SELECT = `SELECT items.id, items.subject, items.source_id, COALESCE(sources.name, items.from_name, items.from_email) AS source_name, items.received_at,
     items.read_at, items.saved_at, items.story_note, items.summary, items.preheader, items.snippet, items.news_id, items.story_why
   FROM items INDEXED BY items_story LEFT JOIN sources ON sources.id = items.source_id`;
 
@@ -568,6 +569,7 @@ function toStep(r: StepRow): StoryStep {
   return {
     id: r.id,
     subject: r.subject,
+    sourceId: r.source_id,
     sourceName: r.source_name,
     receivedAt: r.received_at,
     readAt: r.read_at,

@@ -35,6 +35,8 @@ import { TagPagePage } from './pages/Tag';
 import { TagsPage } from './pages/Tags';
 import { StoriesPage, StoryPagePage } from './pages/Story';
 import { StoryStatsPage } from './pages/StoryStats';
+import { BalanceStatsPage } from './pages/BalanceStats';
+import { BiasSettingsPage } from './pages/BiasSettings';
 import { LinkPage, StudiesPage, StudyPage } from './pages/Studies';
 import { KeyStatsPage } from './pages/KeyStats';
 import { StatusIncidentPagePage, StatusPage } from './pages/Status';
@@ -139,6 +141,7 @@ export default function App() {
           }
         />
         <Route path="/settings/ai/sites" element={<PcSitesPage />} />
+        <Route path="/settings/ai/bias" element={<BiasSettingsPage />} />
         <Route path="/settings/send" element={<SendPagesPage />} />
         <Route path="/settings/sources" element={<SourcesPage />} />
         <Route path="/settings/sources/suggested" element={<SuggestedPage />} />
@@ -174,6 +177,7 @@ export default function App() {
         <Route path="/study/:id" element={<StudyPage />} />
         <Route path="/link/:id" element={<LinkPage />} />
         <Route path="/stats/stories" element={<StoryStatsPage />} />
+        <Route path="/stats/balance" element={<BalanceStatsPage />} />
         <Route path="/stats/key-sentences" element={<KeyStatsPage />} />
         <Route path="/tag/*" element={<TagPagePage />} />
         <Route path="*" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />

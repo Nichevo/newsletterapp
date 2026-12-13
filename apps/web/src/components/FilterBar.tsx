@@ -1,3 +1,4 @@
+import { SIDE_COLOUR, useBiasMap } from '../bias';
 import {
   SOURCE_TYPES,
   FILE_FILTERS,
@@ -26,7 +27,31 @@ export interface Filters {
   category: string | null;
   /** Types to show or hide, e.g. "!reddit|!github". */
   kind: string | null;
+  /** The source's lean ("left|centre") and establishment ("pro"), when ratings are on. */
+  lean?: string | null;
+  estab?: string | null;
 }
+
+const BIAS_PILLS = {
+  lean: [
+    ['left', 'Left'],
+    ['centre', 'Centre'],
+    ['right', 'Right'],
+  ],
+  estab: [
+    ['anti', 'Anti-establishment'],
+    ['middle', 'Neither'],
+    ['pro', 'Pro-establishment'],
+  ],
+} as const;
+
+/** Adds or takes off one side in a "a|b" list. */
+const toggleSide = (value: string | null | undefined, side: string) => {
+  const set = new Set((value ?? '').split('|').filter(Boolean));
+  if (set.has(side)) set.delete(side);
+  else set.add(side);
+  return set.size ? [...set].join('|') : null;
+};
 
 /** "Reddit, GitHub" or "Not Reddit, GitHub" (or both parts), for the bar's one-line summary. */
 function setLabel(value: string | null, label: (v: string) => string): string | null {
@@ -117,6 +142,7 @@ export function FilterBar({
     onSaved([...saved.filter((f) => f.name !== entry.name && !same(f)), entry]);
   }
   const [open, setOpen] = useState(false);
+  const biasMap = useBiasMap();
   const [allSources, setAllSources] = useState(false);
   const nameOf = (id: string) => sources.find((s) => s.id === id)?.name ?? 'One source';
   const sourceName = setLabel(filters.source, nameOf) ?? 'All sources';
@@ -153,6 +179,8 @@ export function FilterBar({
     fixedView ? null : VIEW_LABEL[filters.view],
     setLabel(filters.kind, (k) => (k === KEY_FILTER_TOKEN ? 'Key sentences' : (KIND_LABEL[k as SourceType] ?? FILE_FILTER_LABEL[k as FileFilter] ?? k))),
     setLabel(filters.category, (c) => c),
+    filters.lean ? filters.lean.split('|').map((s) => s[0]!.toUpperCase() + s.slice(1)).join(', ') : null,
+    filters.estab ? filters.estab.split('|').map((s) => (s === 'middle' ? 'Neither' : `${s[0]!.toUpperCase()}${s.slice(1)}-establishment`)).join(', ') : null,
     sourceName,
     SORT_LABEL[filters.sort],
   ]
@@ -242,6 +270,30 @@ export function FilterBar({
               </div>
             </div>
           )}
+          {(biasMap?.settings.enabled || filters.lean || filters.estab) && (
+            <div className="filterbar__group">
+              <span className="label">Lean and establishment</span>
+              {(['lean', 'estab'] as const).map((k) => (
+                <div className="pills" key={k}>
+                  <button className="pill" aria-pressed={!filters[k]} onClick={() => onChange({ ...filters, [k]: null })}>
+                    {k === 'lean' ? 'Any lean' : 'Any stance'}
+                  </button>
+                  {BIAS_PILLS[k].map(([side, label]) => (
+                    <button
+                      key={side}
+                      className="pill"
+                      aria-pressed={(filters[k] ?? '').split('|').includes(side)}
+                      onClick={() => onChange({ ...filters, [k]: toggleSide(filters[k], side) })}
+                    >
+                      <i className="pill__dot" style={{ background: SIDE_COLOUR[side] }} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              <span className="hint">By the source's rating. Sources not rated yet, and Not political ones, are left out while one of these is picked.</span>
+            </div>
+          )}
           <div className="filterbar__group">
             <span className="label">Source</span>
             <div className="pills">
@@ -307,7 +359,7 @@ export function FilterBar({
           <div className="inline" style={{ justifyContent: 'space-between' }}>
             <button
               className="btn btn--ghost btn--small"
-              onClick={() => onChange({ view: fixedView ? filters.view : 'inbox', sort: 'newest', source: null, category: null, kind: null })}
+              onClick={() => onChange({ view: fixedView ? filters.view : 'inbox', sort: 'newest', source: null, category: null, kind: null, lean: null, estab: null })}
             >
               Reset
             </button>

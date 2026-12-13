@@ -43,6 +43,8 @@ function loadFilters(mode: Mode): Filters {
       source: typeof saved.source === 'string' ? saved.source : null,
       category: typeof saved.category === 'string' ? saved.category : null,
       kind: typeof saved.kind === 'string' ? saved.kind : null,
+      lean: typeof saved.lean === 'string' ? saved.lean : null,
+      estab: typeof saved.estab === 'string' ? saved.estab : null,
     };
   } catch {
     return fallback;

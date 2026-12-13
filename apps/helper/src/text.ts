@@ -114,6 +114,8 @@ export function parseOutput(reply: string): AiOutput {
     // Adverts (the app adds the rules for these to the prompt).
     ...(parsed.advert === true ? { advert: true } : {}),
     ...(typeof parsed.ad_starts_at === 'string' && parsed.ad_starts_at.trim() ? { ad_starts_at: parsed.ad_starts_at } : {}),
+    // Lean and establishment hint (the app adds its rules to the prompt and checks it).
+    ...(parsed.bias && typeof parsed.bias === 'object' ? { bias: parsed.bias } : {}),
   };
 }
 
@@ -135,4 +137,24 @@ export const OUTPUT_SCHEMA = {
     ad_starts_at: { type: 'string' },
   },
   required: ['summary', 'key_points', 'why_it_matters', 'category', 'topics', 'thin_content', 'advert', 'ad_starts_at'],
+};
+
+/** The summary schema plus the lean and establishment hint, for jobs that ask for it. */
+export const OUTPUT_SCHEMA_WITH_BIAS = {
+  ...OUTPUT_SCHEMA,
+  properties: {
+    ...OUTPUT_SCHEMA.properties,
+    bias: {
+      type: 'object',
+      properties: {
+        political: { type: 'boolean' },
+        lean: { type: 'number' },
+        establishment: { type: 'number' },
+        why: { type: 'string' },
+        loaded: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['political', 'lean', 'establishment', 'why', 'loaded'],
+    },
+  },
+  required: [...OUTPUT_SCHEMA.required, 'bias'],
 };

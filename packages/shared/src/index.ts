@@ -17,6 +17,7 @@ export * from './follow';
 export * from './doubles';
 export * from './security';
 export * from './problems';
+export * from './bias';
 import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from './reviews';
 import type { StatusSummary } from './status';
 import type { SourceCatchUp } from './catchup';
@@ -62,6 +63,8 @@ export interface ItemSummary {
   fromEmail: string | null;
   toAddress: string | null;
   sourceId: string | null;
+  /** The article's own lean/establishment hint differs from its source's by BIAS_TILT or more: which way (list pages only). */
+  biasTilt?: 'left' | 'right' | 'anti' | 'pro';
   /** Reddit, YouTube or GitHub when the post's source is a feed from there. */
   platform: Platform | null;
   sourceName: string | null;
@@ -248,6 +251,7 @@ export interface StoryNear {
 export interface StoryStep {
   id: string;
   subject: string;
+  sourceId?: string | null;
   sourceName: string | null;
   receivedAt: number;
   readAt: number | null;
@@ -1103,6 +1107,8 @@ export interface AiOutput {
   advert?: boolean;
   /** The first words of an ad tacked onto the end of a real article, as they appear in the text; "" when none. */
   ad_starts_at?: string;
+  /** The article's lean and establishment hint, when the app asked for one (bias.ts). */
+  bias?: import('./bias').AiBiasOutput;
 }
 
 export interface ModelRef {
@@ -1205,7 +1211,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.17.0';
+export const HELPER_VERSION = '0.18.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {
@@ -1250,6 +1256,8 @@ export interface HelperConfig {
   followWaiting?: boolean;
   /** A morning catch-up waiting for its themes and overview (helpers from 0.13.0). */
   catchUpWaiting?: boolean;
+  /** Sources waiting for their lean and establishment rating (helpers from 0.18.0). */
+  biasWaiting?: boolean;
 }
 
 /** One item for the helper to embed: its text and when it arrived. */
@@ -1297,6 +1305,8 @@ export interface HelperJob {
   model?: ModelRef;
   /** Search the web for the headline and add background and other coverage. */
   search?: boolean;
+  /** The prompt asks for the lean and establishment hint too (helpers from 0.18.0 hold the model to it). */
+  bias?: boolean;
 }
 
 export interface HelperResult {

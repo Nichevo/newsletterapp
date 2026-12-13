@@ -38,6 +38,7 @@ import { recordHolds } from './pcholds';
 import { logHelperEvents } from './problems';
 import { jobsThatFit, limitState } from './usage';
 import { adverdictStatements, withAdvertRules } from './adverts';
+import { biasHeartbeat, biasStatements, cleanBias, loadBiasSettings, BIAS_RULES } from './bias';
 import { ownTagLabels, withMyTagRules, withMyTags } from './my-tags';
 
 // The AI job queue. The PC helper checks in, claims a few items, summarises
@@ -213,6 +214,7 @@ export function cleanOutput(o: unknown, categories: string[]): AiOutput | null {
       : {}),
     ...(r.advert === true ? { advert: true } : {}),
     ...(typeof r.ad_starts_at === 'string' && r.ad_starts_at.trim() ? { ad_starts_at: r.ad_starts_at.trim().slice(0, 300) } : {}),
+    ...(cleanBias(r.bias) ? { bias: cleanBias(r.bias) } : {}),
   };
 }
 
@@ -378,6 +380,7 @@ export function registerAi(app: App) {
       ...(await reviewHeartbeat(c.env, state.paused)),
       ...(await catchUpHeartbeat(c.env, state.paused)),
       ...(await followHeartbeat(c.env, state.paused)),
+      ...(await biasHeartbeat(c.env, state.paused)),
     };
     return c.json(config);
   });
@@ -429,6 +432,8 @@ export function registerAi(app: App) {
     const model = (await loadModelMode(c.env)) === 'split' ? await pickSplitModel(c.env) : null;
     const allowance = await searchAllowance(c.env);
     let searchesLeft = allowance.summaries;
+    // Lean and establishment hints come with the summary when they're on (bias.ts).
+    const biasOn = await loadBiasSettings(c.env).then((b) => b.enabled && b.articleHints);
     const jobs: HelperJob[] = await Promise.all(
       rows.results.map(async (r) => {
         const prompt = pickPrompt(prompts, r.source_id, r.rules_category);
@@ -442,12 +447,13 @@ export function registerAi(app: App) {
           fromName: r.from_name,
           receivedAt: r.received_at,
           ...(await bodiesFor(c.env, r)),
-          prompt: withMyTagRules(withAdvertRules(fillPrompt(prompt.body, settings.categories, settings.interests), settings.adverts), myTags),
+          prompt: withMyTagRules(withAdvertRules(fillPrompt(prompt.body, settings.categories, settings.interests), settings.adverts), myTags) + (biasOn ? BIAS_RULES : ''),
           promptId: prompt.id,
           promptVersion: prompt.version,
           categories: settings.categories,
           ...(model ? { model } : {}),
           ...(search ? { search: true } : {}),
+          ...(biasOn ? { bias: true } : {}),
         };
       }),
     );
@@ -513,6 +519,7 @@ export function registerAi(app: App) {
           item.id,
         ),
         ...(await adverdictStatements(c.env, item.id, output, settings.adverts)),
+        ...biasStatements(c.env, item.id, item.source_id, output.bias, String(r.model)),
       );
     } else {
       stmts.push(

@@ -25,6 +25,9 @@ export const EXPORT_TABLES = [
   // Adverts: the AI's calls and yours.
   'item_ads',
   'item_returns',
+  // Lean and establishment: the PC's ratings and yours, and article hints.
+  'source_bias',
+  'item_bias',
   // Tags you added or took off by hand.
   'tag_edits',
 ] as const;

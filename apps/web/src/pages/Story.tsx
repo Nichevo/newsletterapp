@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { storyTap, Timeline } from '../components/StoryBanner';
+import { StoryBias } from '../components/Bias';
 import { tagPath } from '../components/TagChip';
 import { IconBack } from '../icons';
 import { agoText } from '../format';
@@ -114,6 +115,8 @@ export function StoryPagePage() {
             )}
             {story.followedAt && <span className="hint">New items in this story are marked “Update to a story you follow” in the inbox.</span>}
           </div>
+
+          <StoryBias sourceIds={story.steps.map((s) => s.sourceId)} title={story.title} />
 
           <Overview storyId={story.id} overview={story.overview} onChange={(o) => setStory((cur) => (cur ? { ...cur, overview: o } : cur))} />
 

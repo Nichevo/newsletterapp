@@ -121,7 +121,9 @@ const RUNS_SINCE = `SELECT at, seconds, watts FROM ai_runs WHERE at >= ?1 AND se
   UNION ALL
   SELECT at, seconds, watts FROM story_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
   UNION ALL
-  SELECT at, seconds, watts FROM ks_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}`;
+  SELECT at, seconds, watts FROM ks_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
+  UNION ALL
+  SELECT at, seconds, watts FROM bias_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}`;
 
 export interface LimitState {
   hourSeconds: number;
