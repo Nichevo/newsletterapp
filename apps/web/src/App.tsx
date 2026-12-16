@@ -2,7 +2,7 @@ import { adoptSwipeDistances } from './prefs';
 import { NO_PROBLEMS, NO_SECURITY, NO_STATUS, type Counts, type Me } from '@newsletterapp/shared';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { ApiError, api } from './api';
+import { ApiError, SIGNIN_NEEDED, api, signInAgain } from './api';
 import { TabBar } from './components/TabBar';
 import { AddPage } from './pages/Add';
 import { AskPage } from './pages/Ask';
@@ -55,6 +55,13 @@ export default function App() {
   const [authError, setAuthError] = useState<ApiError | null>(null);
   const [counts, setCounts] = useState<Counts>({ inbox: 0, unread: 0, saved: 0, interesting: 0, pendingSenders: 0, status: NO_STATUS, security: NO_SECURITY, problems: NO_PROBLEMS });
   const location = useLocation();
+  // Cloudflare Access sign-in ran out on this device: every call fails until it signs in again.
+  const [signinNeeded, setSigninNeeded] = useState(false);
+  useEffect(() => {
+    const on = () => setSigninNeeded(true);
+    window.addEventListener(SIGNIN_NEEDED, on);
+    return () => window.removeEventListener(SIGNIN_NEEDED, on);
+  }, []);
 
   const refreshCounts = useCallback(() => {
     api.counts().then(setCounts).catch(() => undefined);
@@ -87,6 +94,14 @@ export default function App() {
 
   return (
     <div className="app">
+      {signinNeeded && (
+        <div className="signin-bar" role="alert">
+          <span>Your sign-in on this device has run out, so articles can't load.</span>
+          <button className="btn btn--small btn--primary" onClick={signInAgain}>
+            Sign in again
+          </button>
+        </div>
+      )}
       <Routes>
         <Route path="/" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />
         <Route path="/review" element={<ReviewPage on={me.reviewsOn} />} />
@@ -205,6 +220,9 @@ function SetupNotice({ error }: { error: ApiError }) {
       <h1>Can't sign you in</h1>
       <p className="muted">{error.message}</p>
       <p>
+        <button className="btn btn--small btn--primary" onClick={signInAgain}>
+          Sign in again
+        </button>{' '}
         <a href="/">Try again</a>
       </p>
     </div>

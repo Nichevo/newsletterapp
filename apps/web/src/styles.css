@@ -6480,3 +6480,17 @@ a.chip { text-decoration: none; }
 .biasrow--weeks {
   align-items: end;
 }
+
+/* Access sign-in ran out on this device: one bar on top of every page. */
+.signin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--amber-tint);
+  color: var(--amber-deep);
+  font-size: 14px;
+}

@@ -129,16 +129,35 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired on window when Cloudflare Access wants a fresh sign-in; App shows a "Sign in again" bar. */
+export const SIGNIN_NEEDED = 'reader:signin-needed';
+
+/** Full-page trip through Access's login, back to where the person was. */
+export function signInAgain() {
+  window.location.href = `/api/signin?to=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
+    });
+  } catch {
+    // No answer at all (offline, or Access sending the call to its login page on another site).
+    throw new ApiError(
+      navigator.onLine ? "Couldn't reach the app. Your sign-in may have run out, or the connection dropped." : "You're offline.",
+      0,
+    );
+  }
   if (!res.ok) {
     let message = res.statusText;
     try {
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; code?: string };
       if (body.error) message = body.error;
+      // The service worker's answer when Access redirected an API call to its login page.
+      if (body.code === 'signin') window.dispatchEvent(new Event(SIGNIN_NEEDED));
     } catch {
       // not JSON
     }
