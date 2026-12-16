@@ -43,6 +43,8 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
   }, [id]);
   const [body, setBody] = useState<ItemBody | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Try again" when the article couldn't load.
+  const [attempt, setAttempt] = useState(0);
   const [loadImages, setLoadImages] = useState(false);
   const [sponsoredCount, setSponsoredCount] = useState(0);
   const [showSponsored, setShowSponsored] = useState(false);
@@ -106,7 +108,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, attempt]);
 
   useReadingTracker(id, item !== null);
 
@@ -231,7 +233,19 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
         )}
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {error && (
+        <div className="error">
+          {error}
+          {!item && (
+            <>
+              {' '}
+              <button className="linkbtn" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {item && (
         <div className="reader__head">

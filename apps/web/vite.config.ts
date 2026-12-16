@@ -2,6 +2,31 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/**
+ * When the network fails and nothing is cached, Workbox throws "no-response" and the browser
+ * shows its raw FetchEvent.respondWith error. Instead this tries once more and answers with a
+ * plain JSON error the app can show: 401 + code 'signin' when Cloudflare Access wants a fresh
+ * sign-in (it redirects API calls to its login page on another site, which fetch can't follow),
+ * else 503 + code 'offline'. Runs inside the service worker, so it must not use anything from
+ * this file's scope.
+ */
+const apiFailurePlugin = {
+  handlerDidError: async ({ request }: { request: Request }) => {
+    let signin = false;
+    try {
+      const again = await fetch(request.url, { redirect: 'manual', credentials: 'include', headers: { Accept: 'application/json' } });
+      if (again.type === 'opaqueredirect' || (again.status >= 300 && again.status < 400)) signin = true;
+      else return again;
+    } catch {
+      // still no network
+    }
+    const body = signin
+      ? { error: 'Your sign-in has run out. Sign in again to keep reading.', code: 'signin' }
+      : { error: "Couldn't reach the app. You may be offline, and this one isn't saved on this device yet.", code: 'offline' };
+    return new Response(JSON.stringify(body), { status: signin ? 401 : 503, headers: { 'Content-Type': 'application/json' } });
+  },
+};
+
 export default defineConfig({
   plugins: [
     react(),
@@ -52,15 +77,19 @@ export default defineConfig({
             options: {
               cacheName: 'item-bodies',
               expiration: { maxEntries: 300, maxAgeSeconds: 7 * 24 * 3600 },
+              plugins: [apiFailurePlugin],
             },
           },
           {
-            urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/'),
+            // Not page opens (mode 'navigate'): "Sign in again" opens /api/signin as a page so
+            // Cloudflare Access can show its login screen.
+            urlPattern: ({ url, request }) => request.method === 'GET' && request.mode !== 'navigate' && url.pathname.startsWith('/api/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api',
               networkTimeoutSeconds: 5,
               expiration: { maxEntries: 100, maxAgeSeconds: 24 * 3600 },
+              plugins: [apiFailurePlugin],
             },
           },
         ],

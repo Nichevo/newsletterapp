@@ -99,6 +99,14 @@ app.use('/api/*', async (c, next) => {
   await next();
 });
 
+// "Sign in again": the app opens this as a full page. If the Access sign-in has run out,
+// Access shows its login page first; once signed in (or already signed in) it lands here
+// and goes back to the page the person was on. Only same-site paths are followed.
+app.get('/api/signin', (c) => {
+  const to = c.req.query('to') ?? '/';
+  return c.redirect(/^\/(?!\/)/.test(to) && !to.startsWith('/api/') ? to : '/', 302);
+});
+
 app.get('/api/me', async (c) => {
   const settings = await loadSettings(c.env);
   const me: Me = {
