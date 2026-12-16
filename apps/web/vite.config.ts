@@ -69,7 +69,9 @@ export default defineConfig({
         // Keep the last few days readable offline: lists and bodies fall back to cache.
         navigateFallback: '/index.html',
         // /helper/ holds the PC helper downloads: real files, never the app shell.
-        navigateFallbackDenylist: [/^\/api\//, /^\/helper\//],
+        // /cdn-cgi/ is Cloudflare's own (Access sign-out and sign-in): it must reach Cloudflare,
+        // or Sign out just reopens the app.
+        navigateFallbackDenylist: [/^\/api\//, /^\/helper\//, /^\/cdn-cgi\//],
         runtimeCaching: [
           {
             urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/items') && url.pathname.endsWith('/body'),
