@@ -516,12 +516,12 @@ async function pagePicture(body: string, pageUrl: string, fallback: string | nul
 
 async function feedJob(job: FetchJob, cfg: LocalConfig): Promise<FetchJobResult> {
   const page = await get(job.url, cfg, { etag: job.etag, lastModified: job.lastModified, skip: skipFor(job) });
-  if (page.status === 304) return { jobId: job.id, ok: true, notModified: true, etag: page.etag, lastModified: page.lastModified };
+  if (page.status === 304) return { jobId: job.id, ok: true, notModified: true, etag: page.etag, lastModified: page.lastModified, finalUrl: page.url };
   const bad = failed(job, page);
   if (bad) return bad;
   const feed = parseFeed(page.body, page.url, 60);
   if (!feed) return { jobId: job.id, ok: false, error: 'The address no longer returns a feed' };
-  return { jobId: job.id, ok: true, title: feed.title, entries: feed.entries, etag: page.etag, lastModified: page.lastModified };
+  return { jobId: job.id, ok: true, title: feed.title, entries: feed.entries, etag: page.etag, lastModified: page.lastModified, finalUrl: page.url };
 }
 
 async function pageJob(job: FetchJob, cfg: LocalConfig): Promise<FetchJobResult> {
@@ -529,7 +529,7 @@ async function pageJob(job: FetchJob, cfg: LocalConfig): Promise<FetchJobResult>
   const bad = failed(job, page);
   if (bad) return bad;
   const asFeed = parseFeed(page.body, page.url, 60);
-  if (asFeed) return { jobId: job.id, ok: true, title: asFeed.title, entries: asFeed.entries };
+  if (asFeed) return { jobId: job.id, ok: true, title: asFeed.title, entries: asFeed.entries, finalUrl: page.url };
 
   const links = extractLinks(page.body, page.url, job.linkHint, Date.now(), job.oldLinkDays ?? 30);
   if (links.length === 0) {
@@ -556,18 +556,52 @@ async function pageJob(job: FetchJob, cfg: LocalConfig): Promise<FetchJobResult>
   }
   // On the first check everything on the page counts as seen; later, links not
   // fetched this time stay new for the next check.
-  return { jobId: job.id, ok: true, title: pageTitle(page.body), entries, seenKeys: job.firstRun ? links.map((l) => l.url) : [] };
+  return { jobId: job.id, ok: true, title: pageTitle(page.body), entries, seenKeys: job.firstRun ? links.map((l) => l.url) : [], finalUrl: page.url };
 }
 
 const isXPost = (url: string) => /^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\/[^/]+\/status\/\d+/i.test(url);
 
+/**
+ * Headlines and X post words already looked up, so the same "More" link under
+ * several stories is fetched once a day, not once per story. Kept in memory.
+ */
+const PEEK_KEEP_MS = 24 * 3_600_000;
+const peekCache = new Map<string, { text: string; at: number }>();
+async function remembered(url: string, look: () => Promise<string>): Promise<string> {
+  const hit = peekCache.get(url);
+  if (hit && Date.now() - hit.at < PEEK_KEEP_MS) return hit.text;
+  const text = await look();
+  peekCache.set(url, { text, at: Date.now() });
+  if (peekCache.size > 3000) {
+    for (const [k, v] of peekCache) if (Date.now() - v.at >= PEEK_KEEP_MS || peekCache.size > 2500) peekCache.delete(k);
+  }
+  return text;
+}
+
+/**
+ * Links whose pages never give a usable headline to a program: sign-in, consent
+ * and app pages (YouTube and Google send it to accounts.* or consent.* first).
+ */
+const NO_HEADLINE_HOSTS = /(^|\.)(google\.[a-z.]+|youtube\.com|youtu\.be|facebook\.com|instagram\.com|linkedin\.com|threads\.net|tiktok\.com|apple\.com|t\.co)$/i;
+
+/** http:// links asked for over https straight away: no redirect, one connection instead of two. */
+function preferHttps(url: string): string {
+  return url.replace(/^http:\/\//i, 'https://');
+}
+
 /** An X post's text, from X's public embed service (no sign-in needed). */
-async function xPostText(url: string): Promise<string> {
+function xPostText(url: string): Promise<string> {
+  return remembered(`x:${url}`, () => xPostTextNow(url));
+}
+
+async function xPostTextNow(url: string): Promise<string> {
   try {
-    const res = await fetch(`https://publish.twitter.com/oembed?omit_script=true&dnt=true&url=${encodeURIComponent(url)}`, {
-      headers: { ...FETCH_HEADERS, Accept: 'application/json' },
-      signal: AbortSignal.timeout(8_000),
-    });
+    const q = `oembed?omit_script=true&dnt=true&url=${encodeURIComponent(url)}`;
+    const ask = (host: string) =>
+      fetch(`https://${host}/${q}`, { headers: { ...FETCH_HEADERS, Accept: 'application/json' }, signal: AbortSignal.timeout(8_000) });
+    // publish.twitter.com only redirects here now; the old address is the fallback.
+    let res = await ask('publish.x.com');
+    if (!res.ok) res = await ask('publish.twitter.com');
     if (!res.ok) return '';
     const html = ((await res.json()) as { html?: string }).html ?? '';
     const p = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(html)?.[1] ?? '';
@@ -588,8 +622,21 @@ async function xPostText(url: string): Promise<string> {
 }
 
 /** A page's headline (og:title, else <title>), for "More" links that come without one. */
-async function headlineOf(url: string, skip: string[] | undefined): Promise<string> {
+async function headlineOf(link: string, skip: string[] | undefined): Promise<string> {
+  let host = '';
+  try {
+    host = new URL(link).hostname;
+  } catch {
+    return '';
+  }
+  if (NO_HEADLINE_HOSTS.test(host)) return '';
+  const url = preferHttps(link);
   if (holdOff(url, skip)) return '';
+  return remembered(url, () => headlineNow(url, url !== link ? link : null));
+}
+
+/** `plain`: the original http:// address, tried only when the https one can't be reached at all. */
+async function headlineNow(url: string, plain: string | null = null): Promise<string> {
   try {
     await waitTurn(url);
     const res = await fetch(url, { headers: FETCH_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(8_000) });
@@ -604,7 +651,7 @@ async function headlineOf(url: string, skip: string[] | undefined): Promise<stri
     const content = og ? /\bcontent\s*=\s*["']([^"']+)["']/i.exec(og)?.[1] : null;
     return (content ?? pageTitle(head) ?? '').trim().slice(0, 300);
   } catch {
-    return '';
+    return plain ? headlineNow(plain) : '';
   }
 }
 
