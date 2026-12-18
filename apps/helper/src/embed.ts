@@ -6,6 +6,7 @@ import type { AppClient } from './app';
 import { dataDir, type LocalConfig } from './config';
 import { log } from './log';
 import { logCall } from './activity';
+import { onGpu } from './gpupause';
 import { powerMeter } from './system';
 
 // Embeddings for related reading and Likely interesting. Each item's subject,
@@ -174,7 +175,9 @@ export class Embeddings {
     const meter = powerMeter();
     const base = { kind: 'embed' as const, provider: 'ollama', model: this.model ?? '', started, inputChars: input.reduce((a, t) => a + t.length, 0), outputChars: 0, items: texts.length };
     try {
-      const r = await this.post<{ embeddings?: number[][]; prompt_eval_count?: number }>('/api/embed', { model: this.model, input, truncate: true });
+      const r = await onGpu('ollama', this.model ?? '', () =>
+        this.post<{ embeddings?: number[][]; prompt_eval_count?: number }>('/api/embed', { model: this.model, input, truncate: true }),
+      );
       if (!Array.isArray(r.embeddings) || r.embeddings.length !== texts.length) throw new Error('embedding reply had the wrong shape');
       logCall({ ...base, ended: Date.now(), ok: true, watts: meter.stop(), promptTokens: r.prompt_eval_count });
       return r.embeddings.map(normalise);

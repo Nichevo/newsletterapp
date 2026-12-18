@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AdvertsSection, AiSummariesSection, MyTagsSection, useAppSettings } from './Settings';
 import { api } from '../api';
 import { useVisiblePolling } from '../poll';
-import { relativeTime } from '../format';
+import { nextTime, relativeTime } from '../format';
 import { IconBack, IconThumbDown, IconThumbUp } from '../icons';
 import { LimitNotice, minutesLabel } from './AiUsage';
 import { Help } from '../components/Help';
@@ -97,6 +97,21 @@ function StatusSection({ status, onAct }: { status: AiStatusView; onAct: (fn: ()
           <button className="btn btn--small" onClick={() => void onAct(api.aiResume, 'Resumed.')}>
             Resume
           </button>
+        </div>
+      )}
+      {online && helper?.gpuPause && (
+        <div className="notice notice--amber">
+          <div className="notice__text">
+            <span className="notice__title">
+              GPU in use by {helper.gpuPause.by} · AI waiting
+            </span>
+            <span className="notice__sub">
+              Since {nextTime(helper.gpuPause.since)}
+              {helper.gpuPause.until ? `, until ${nextTime(helper.gpuPause.until)}` : ', until it hands the GPU back'}
+              {helper.gpuPause.reason ? ` · ${helper.gpuPause.reason}` : ''}
+            </span>
+            <span className="notice__sub">Feeds and pages are still fetched. AI work carries on when the pause ends.</span>
+          </div>
         </div>
       )}
       <section className="card">

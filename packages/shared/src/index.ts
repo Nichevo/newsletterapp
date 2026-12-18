@@ -1172,6 +1172,17 @@ export interface HelperHeartbeat {
   resting?: PcRest[];
   /** Warnings and errors since the last heartbeat (helpers from 0.12.0), shown in the app's log. */
   events?: HelperLogEvent[];
+  /** Another program on the PC (e.g. Forge) has asked for the GPU (helpers from 0.19.0); null when not. */
+  gpuPause?: HelperGpuPause | null;
+}
+
+/** A GPU pause asked for on the PC through gpu-pause.json. Times in ms. */
+export interface HelperGpuPause {
+  by: string;
+  reason: string | null;
+  since: number;
+  /** null = until the file is deleted. */
+  until: number | null;
 }
 
 /** One site's held-back fetches since the helper last reported. */
@@ -1211,7 +1222,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.18.0';
+export const HELPER_VERSION = '0.19.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {
