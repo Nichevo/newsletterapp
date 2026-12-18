@@ -103,16 +103,58 @@ function restartIfStale() {
 /** Logs a failure and sends it to the app's log (System status). */
 const failed = (what: string, area = 'helper') => (err: unknown) => report('error', area, `${what} failed: ${err instanceof Error ? err.message : String(err)}`);
 
+/** The models each provider said it has at the latest check-in ("provider/name"), and which providers answered. */
+let installedNow = new Set<string>();
+let listedNow = new Set<string>();
+const modelKey = (m: { provider: string; name: string }) => `${m.provider}/${m.name}`;
+
+/**
+ * Ollama isn't ready to run anything: none of the switched-on models is there
+ * (it is starting, updating, or a second copy with an empty model folder holds
+ * its port, as after a Windows update restart on 2026-12-18), or it doesn't
+ * answer at all. Model work waits for the next round instead of failing item
+ * after item until the app pauses AI.
+ */
+function modelsNotReady(models: ModelRef[]): string | null {
+  const usable = models.filter((m) => findProvider(providers, m));
+  if (usable.length === 0) return null;
+  // Only providers that listed their models (or Ollama, which always can when it is up) are judged.
+  const judged = usable.filter((m) => listedNow.has(m.provider) || m.provider === 'ollama');
+  if (judged.length < usable.length) return null;
+  if (judged.some((m) => installedNow.has(modelKey(m)))) return null;
+  const names = [...new Set(judged.map((m) => m.provider))].join(', ');
+  return [...new Set(judged.map((m) => m.provider))].some((p) => !listedNow.has(p))
+    ? `${names} is not answering`
+    : `${names} has none of your switched-on models right now`;
+}
+
+/** A model call that failed because the model server isn't ready, not because of the item. */
+const notReadyError = (error: string) =>
+  /\bmodel\b[^\n]{0,80}\bnot found\b/i.test(error) || /^fetch failed\b|ECONNREFUSED|ECONNRESET|socket hang up/i.test(error);
+
+/** Asks the provider again whether it has this model (a fresh look, after a failed call). */
+async function stillHas(provider: Provider, name: string): Promise<boolean> {
+  try {
+    return (await provider.listModels()).some((m) => m.name === name);
+  } catch {
+    return false;
+  }
+}
+
 async function heartbeat(): Promise<HelperConfig> {
   const models: { provider: string; name: string; sizeBytes?: number }[] = [];
   const providerErrors: { provider: string; error: string }[] = [];
+  const listed = new Set<string>();
   for (const p of providers) {
     try {
       for (const m of await p.listModels()) models.push({ provider: p.name, ...m });
+      listed.add(p.name);
     } catch (err) {
       providerErrors.push({ provider: p.name, error: err instanceof Error ? err.message : String(err) });
     }
   }
+  installedNow = new Set(models.map(modelKey));
+  listedNow = listed;
   const report = holdReport();
   const events = pendingEvents();
   const config = await app.heartbeat({
@@ -285,16 +327,27 @@ async function answerAsksNow(models: ModelRef[]): Promise<void> {
 
 /** A quick, cheap check for new asks (at most every few seconds), answering any that are waiting. */
 async function checkAsks(): Promise<void> {
-  if (Date.now() - lastPeek < askPollSeconds * 1000) return;
+  if (Date.now() - lastPeek < askPollSeconds * 1000 || Date.now() < appBackoffUntil) return;
   lastPeek = Date.now();
-  // Questions wait while another program has the GPU.
-  if (gpuPause()) return;
+  // Questions wait while another program has the GPU, or while the models aren't there.
+  if (gpuPause() || modelsNotReady(currentModels)) return;
   try {
     const { waiting } = await app.askPeek();
+    appFailures = 0;
     if (waiting > 0) await answerAsks();
   } catch (err) {
+    appTrouble();
     failed('ask check')(err);
   }
+}
+
+/** The app not answering: checks slow down (20 s, 40 s ... up to 10 minutes) until it answers again. */
+let appFailures = 0;
+let appBackoffUntil = 0;
+const appBackoffMs = () => (appFailures ? Math.min(10_000 * 2 ** appFailures, 600_000) : 0);
+function appTrouble() {
+  appFailures = Math.min(appFailures + 1, 10);
+  appBackoffUntil = Date.now() + appBackoffMs();
 }
 
 const failure = (err: unknown) => ({
@@ -347,6 +400,14 @@ async function summariseQueue(config: HelperConfig) {
       log(`summarised "${job.subject.slice(0, 60)}" with ${model.name} in ${seconds.toFixed(1)}s${watts ? ` at ${Math.round(watts)} W` : ''}`);
     } catch (err) {
       const { error, seconds, watts } = failure(err);
+      if (notReadyError(error) && !(await stillHas(provider, model.name))) {
+        // Not the item's fault: hand this one and the rest back, and don't count it towards the app's pause.
+        const rest = jobs.slice(i).map((j) => j.itemId);
+        await app.release(rest).catch(failed('release'));
+        rest.forEach(summaryFinished);
+        report('warn', 'ai', `${model.provider} isn't ready (${error.slice(0, 120)}); summaries wait for the next round`);
+        break;
+      }
       report('error', 'ai', `AI summary failed for "${job.subject.slice(0, 60)}" with ${model.name}: ${error}`);
       res = await app.result({ ...base, ok: false, seconds, watts, error, searches: lookups.searches });
       if (res.paused) log('The app paused AI after repeated failures');
@@ -627,6 +688,16 @@ async function tick(): Promise<number> {
     doing('waiting for the next round');
     return config.pollSeconds;
   }
+  // The models aren't there (Ollama starting, updating or answering from an empty model folder):
+  // fetch, and leave the model work for a round when they are, rather than fail every item.
+  const notReady = modelsNotReady(config.models);
+  if (notReady) {
+    report('warn', 'ai', `${notReady}; AI work waits until they're back (fetching only)`);
+    doing('fetching feeds and pages (models not ready)');
+    await fetchQueue(config).catch(failed('fetch jobs'));
+    doing('waiting for the next round');
+    return config.pollSeconds;
+  }
   // Questions about highlights come first: someone is waiting for those.
   doing('answering questions');
   if (config.asksWaiting && !config.paused) await answerAsks(config.models);
@@ -681,9 +752,14 @@ async function main() {
     let wait = 60;
     try {
       wait = await tick();
+      appFailures = 0;
+      appBackoffUntil = 0;
     } catch (err) {
       failed('round')(err);
       if (once) process.exitCode = 1;
+      // The app (or the connection to it) is in trouble: wait longer each time, up to 10 minutes.
+      appTrouble();
+      wait = Math.max(wait, Math.round(appBackoffMs() / 1000));
     }
     if (once) return;
     // Wait for the next round, checking for highlight asks every few seconds meanwhile.

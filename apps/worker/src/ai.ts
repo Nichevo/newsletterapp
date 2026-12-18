@@ -31,7 +31,7 @@ import { reviewHeartbeat } from './reviews';
 import { catchUpHeartbeat } from './catchup';
 import { followHeartbeat } from './follow';
 import { fetchJobsWaiting } from './feeds';
-import { ASK_POLL_SECONDS, asksWaiting } from './highlights';
+import { ASK_POLL_IDLE_SECONDS, ASK_POLL_SECONDS, asksWaiting, OWNER_ACTIVE_MS } from './highlights';
 import { countSearches, searchAllowance, summarySearches } from './websearch';
 import { loadSettings } from './settings';
 import { recordHolds } from './pcholds';
@@ -60,6 +60,34 @@ interface AiState {
   pauseReason: string | null;
   lastError: string | null;
   consecutiveFailures: number;
+  /** A pause the app made itself after failures: when to give the models another go (null for one you made). */
+  autoRetryAt?: number | null;
+  /** Automatic pauses in a row; each waits twice as long before the next try. */
+  autoRetries?: number;
+}
+
+/** After an automatic pause the app tries again after 30 minutes, then 1 h, 2 h ... at most 6 h apart. */
+const AUTO_RETRY_MS = 30 * 60_000;
+const AUTO_RETRY_MAX_MS = 6 * 3_600_000;
+const retryWait = (retries: number) => Math.min(AUTO_RETRY_MS * 2 ** retries, AUTO_RETRY_MAX_MS);
+const clock = (at: number, timezone: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at));
+
+/**
+ * Lifts a pause the app made itself once its retry time has come (the models
+ * may have been missing for a while, e.g. Ollama restarting after an update).
+ * One more failure pauses again, for twice as long. A pause you made stays.
+ */
+async function autoResume(env: Env, t: number): Promise<void> {
+  const state = await loadState(env);
+  if (!state.paused || !state.autoRetryAt || t < state.autoRetryAt) return;
+  await writeJson(env, 'ai_state', {
+    ...state,
+    paused: false,
+    pauseReason: null,
+    autoRetryAt: null,
+    consecutiveFailures: PAUSE_AFTER_FAILURES - 1,
+  } satisfies AiState);
 }
 
 const NO_STATE: AiState = { paused: false, pauseReason: null, lastError: null, consecutiveFailures: 0 };
@@ -292,6 +320,7 @@ export function registerAi(app: App) {
     const hb = (await c.req.json().catch(() => null)) as HelperHeartbeat | null;
     if (!hb || !Array.isArray(hb.models)) return c.json({ error: 'bad heartbeat' }, 400);
     const t = now();
+    await autoResume(c.env, t);
     const [before, settings] = await Promise.all([
       readJson<{ models?: unknown; modelsSyncedAt?: number; resting?: unknown; holdsReportedAt?: number }>(c.env, 'helper'),
       loadSettings(c.env),
@@ -362,12 +391,13 @@ export function registerAi(app: App) {
       if (stmts.length) await c.env.DB.batch(stmts);
     }
 
-    const [state, models, trial, fetchWaiting, usage] = await Promise.all([
+    const [state, models, trial, fetchWaiting, usage, ownerSeen] = await Promise.all([
       loadState(c.env),
       c.env.DB.prepare('SELECT provider, name FROM models WHERE enabled = 1 AND installed = 1 ORDER BY position').all<ModelRef>(),
       c.env.DB.prepare("SELECT id FROM trials WHERE status != 'done' ORDER BY created_at LIMIT 1").first<{ id: string }>(),
       fetchJobsWaiting(c.env),
       limitState(c.env, now(), true),
+      readJson<number>(c.env, 'owner_seen'),
     ]);
     const config: HelperConfig = {
       paused: state.paused,
@@ -379,7 +409,8 @@ export function registerAi(app: App) {
       fetchWaiting,
       limited: usage.limited,
       asksWaiting: await asksWaiting(c.env, state.paused),
-      askPollSeconds: ASK_POLL_SECONDS,
+      // Every 10 s while you're using the app (a question may be on its way), once a minute otherwise.
+      askPollSeconds: t - (Number(ownerSeen) || 0) < OWNER_ACTIVE_MS ? ASK_POLL_SECONDS : ASK_POLL_IDLE_SECONDS,
       skipSites: settings.pcSkipSites,
       aiMaxChars: settings.tuning.aiMaxChars,
       pdfMaxPages: settings.tuning.pdfMaxPages,
@@ -548,13 +579,23 @@ export function registerAi(app: App) {
     // doesn't chew through the whole queue. Quick summaries carry on regardless.
     const state = await loadState(c.env);
     const next: AiState = ok
-      ? { ...state, consecutiveFailures: 0 }
+      ? { ...state, consecutiveFailures: 0, autoRetries: 0 }
       : { ...state, consecutiveFailures: state.consecutiveFailures + 1, lastError: `${r.model}: ${error}` };
     if (!ok && next.consecutiveFailures >= PAUSE_AFTER_FAILURES && !state.paused) {
+      // Paused by the app itself: it gives the models another go later, waiting longer each time.
+      const retries = state.autoRetries ?? 0;
+      const at = t + retryWait(retries);
       next.paused = true;
-      next.pauseReason = `${next.consecutiveFailures} items failed in a row`;
+      next.autoRetryAt = at;
+      next.autoRetries = retries + 1;
+      next.pauseReason = `${next.consecutiveFailures} items failed in a row; trying again at ${clock(at, settings.timezone)}`;
     }
-    if (next.consecutiveFailures !== state.consecutiveFailures || next.paused !== state.paused) await writeJson(c.env, 'ai_state', next);
+    if (
+      next.consecutiveFailures !== state.consecutiveFailures ||
+      next.paused !== state.paused ||
+      (next.autoRetries ?? 0) !== (state.autoRetries ?? 0)
+    )
+      await writeJson(c.env, 'ai_state', next);
     const usage = await limitState(c.env, t, true);
     return c.json({ ok, paused: next.paused, limited: usage.limited });
   });
@@ -667,12 +708,19 @@ export function registerAi(app: App) {
   });
 
   app.post('/api/ai/pause', async (c) => {
-    await writeJson(c.env, 'ai_state', { ...(await loadState(c.env)), paused: true, pauseReason: 'Paused by you' });
+    await writeJson(c.env, 'ai_state', { ...(await loadState(c.env)), paused: true, pauseReason: 'Paused by you', autoRetryAt: null });
     return c.json({ ok: true });
   });
 
   app.post('/api/ai/resume', async (c) => {
-    await writeJson(c.env, 'ai_state', { ...(await loadState(c.env)), paused: false, pauseReason: null, consecutiveFailures: 0 });
+    await writeJson(c.env, 'ai_state', {
+      ...(await loadState(c.env)),
+      paused: false,
+      pauseReason: null,
+      consecutiveFailures: 0,
+      autoRetryAt: null,
+      autoRetries: 0,
+    });
     return c.json({ ok: true });
   });
 

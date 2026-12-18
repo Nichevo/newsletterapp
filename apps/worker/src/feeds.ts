@@ -45,6 +45,7 @@ import {
   isRedditUrl,
   isVideoPost,
   platformOf,
+  httpsUpgrade,
 } from '@newsletterapp/shared';
 import { Buffer } from 'node:buffer';
 import type { Hono } from 'hono';
@@ -401,8 +402,16 @@ export async function storeEntries(env: Env, source: SourceRow, entries: FeedEnt
 
 // ---------- Checking one source ----------
 
-async function recordOk(env: Env, source: SourceRow, f: { etag?: string | null; lastModified?: string | null }, added = 0) {
+async function recordOk(env: Env, source: SourceRow, f: { etag?: string | null; lastModified?: string | null; url?: string | null }, added = 0) {
   const t = now();
+  // An http:// address that only redirects to the same one over https: keep the https one,
+  // so each check is one request instead of a redirect and then the real one.
+  const checked = source.kind === 'site' ? source.url : (source.feed_url ?? source.url);
+  const upgraded = checked ? httpsUpgrade(checked, f.url) : null;
+  if (upgraded) {
+    const column = source.kind === 'site' || !source.feed_url ? 'url' : 'feed_url';
+    await env.DB.prepare(`UPDATE sources SET ${column} = ? WHERE id = ?`).bind(upgraded, source.id).run();
+  }
   let rhythm = source.rhythm;
   // Feeds re-learn when they post (and weekly otherwise): one small indexed read.
   if (source.kind === 'feed' && (added > 0 || rhythmStale(rhythm, t))) {
@@ -1581,7 +1590,7 @@ export function registerFeeds(app: App) {
       if (!r.ok) await recordFailure(c.env, source, error, Boolean(r.blocked), 'pc');
       else {
         if (!r.notModified) added = await storeEntries(c.env, source, (r.entries ?? []).slice(0, 60), (r.seenKeys ?? []).slice(0, 500));
-        await recordOk(c.env, source, { etag: r.etag, lastModified: r.lastModified }, added);
+        await recordOk(c.env, source, { etag: r.etag, lastModified: r.lastModified, url: typeof r.finalUrl === 'string' ? r.finalUrl : null }, added);
       }
     }
     await c.env.DB.prepare('DELETE FROM fetch_jobs WHERE id = ?').bind(job.id).run();

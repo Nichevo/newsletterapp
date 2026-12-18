@@ -1082,6 +1082,8 @@ export interface FetchJobResult {
   entries?: FeedEntry[];
   /** Page watches: every article link on the page, new or not. */
   seenKeys?: string[];
+  /** Feeds and page watches: the address the fetch ended at, after any redirects (helpers from 0.20.0). */
+  finalUrl?: string;
   article?: Article;
   /**
    * Not fetched yet, on purpose: the site asked the PC to slow down (Reddit's own
@@ -1222,7 +1224,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.19.0';
+export const HELPER_VERSION = '0.20.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {

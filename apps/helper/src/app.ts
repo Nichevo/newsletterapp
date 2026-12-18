@@ -30,13 +30,23 @@ import type {
 } from '@newsletterapp/shared';
 import type { BiasSourceJob, BiasSourceResult } from '@newsletterapp/shared';
 import type { LocalConfig } from './config';
+import { Agent, fetch as keptFetch } from 'undici';
+
+/**
+ * One kept-open connection to the app. Node's own fetch closes an idle
+ * connection after about 4 seconds, so the question check every 10 seconds
+ * opened a new encrypted connection each time (about 6,000 handshakes a day).
+ * Kept open for two minutes, the checks, check-ins and results share it.
+ */
+const appAgent = new Agent({ keepAliveTimeout: 120_000, keepAliveMaxTimeout: 600_000, connections: 4 });
 
 /** Talks to the app through Cloudflare Access with the helper's service token. Outbound only. */
 export class AppClient {
   constructor(private cfg: LocalConfig) {}
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await fetch(`${this.cfg.appUrl}${path}`, {
+    const res = await keptFetch(`${this.cfg.appUrl}${path}`, {
+      dispatcher: appAgent,
       method,
       headers: {
         'CF-Access-Client-Id': this.cfg.clientId,
@@ -94,7 +104,8 @@ export class AppClient {
 
   /** Downloads a file the web app serves (used for self-update). */
   async download(path: string): Promise<string> {
-    const res = await fetch(`${this.cfg.appUrl}${path}`, {
+    const res = await keptFetch(`${this.cfg.appUrl}${path}`, {
+      dispatcher: appAgent,
       headers: { 'CF-Access-Client-Id': this.cfg.clientId, 'CF-Access-Client-Secret': this.cfg.clientSecret },
       redirect: 'manual',
       signal: AbortSignal.timeout(60_000),

@@ -41,6 +41,10 @@ const MAX_ATTEMPTS = 3;
 const EXPIRE_MS = 24 * 3_600_000; // asks the PC never picked up are given up after a day
 /** How often the helper checks for asks between its normal once-a-minute rounds. */
 export const ASK_POLL_SECONDS = 10;
+/** While you're away from the app, the PC checks for questions once a minute instead. */
+export const ASK_POLL_IDLE_SECONDS = 60;
+/** "Using the app" lasts this long after your last request. */
+export const OWNER_ACTIVE_MS = 20 * 60_000;
 
 const OUTPUTS: AskOutput[] = ['note', 'item', 'both'];
 const LOOKUPS: LookupMode[] = ['none', 'wiki', 'web', 'both'];

@@ -959,3 +959,25 @@ export function renderStoryLinks(rows: StoryLinkRow[]): StoryLinks | null {
 export function storyLinks(html: string, postUrl: string, skip: string[] = []): StoryLinks | null {
   return renderStoryLinks(storyLinkRows(html, postUrl, skip));
 }
+
+/**
+ * The https address when an http:// feed or page simply redirects to the same
+ * address over https (the www. may come or go). Each check then skips the
+ * redirect: one connection instead of two. Any other redirect (a new domain or
+ * path) is left alone, since it may only be for now. Null when it doesn't apply.
+ */
+export function httpsUpgrade(from: string, to: string | null | undefined): string | null {
+  if (!to) return null;
+  try {
+    const a = new URL(from);
+    const b = new URL(to);
+    if (a.protocol !== 'http:' || b.protocol !== 'https:') return null;
+    const host = (u: URL) => u.hostname.toLowerCase().replace(/^www\./, '');
+    const path = (u: URL) => `${u.pathname.replace(/\/+$/, '')}${u.search}`;
+    if (host(a) !== host(b) || path(a) !== path(b)) return null;
+    b.hash = '';
+    return b.toString();
+  } catch {
+    return null;
+  }
+}

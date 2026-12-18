@@ -33,7 +33,7 @@ import type {
   ReadDevice,
   ReadVia,
 } from '@newsletterapp/shared';
-import { registerAi } from './ai';
+import { registerAi, writeJson } from './ai';
 import { registerPcHolds } from './pcholds';
 import { registerTagList, registerTopics } from './topics';
 import { registerBacklog, unparkHeld } from './backlog';
@@ -84,6 +84,19 @@ import { parseProblemsSummary, registerProblems } from './problems';
 
 export const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
+/** When this copy of the Worker last noted that you were using the app (at most every 2 minutes each). */
+let ownerNotedAt = 0;
+function noteOwnerActive(c: { env: Env; executionCtx: { waitUntil(p: Promise<unknown>): void } }) {
+  const t = now();
+  if (t - ownerNotedAt < 2 * 60_000) return;
+  ownerNotedAt = t;
+  try {
+    c.executionCtx.waitUntil(writeJson(c.env, 'owner_seen', t).catch(() => undefined));
+  } catch {
+    // No execution context (tests): nothing to note.
+  }
+}
+
 app.use('/api/*', async (c, next) => {
   try {
     const who = await authenticate(c.req.raw, c.env);
@@ -92,6 +105,8 @@ app.use('/api/*', async (c, next) => {
     if (who.kind === 'helper' && !helperPath) return c.json({ error: 'not for the helper' }, 403);
     if (who.kind === 'user' && helperPath) return c.json({ error: 'helper only' }, 403);
     c.set('userEmail', who.kind === 'user' ? who.email : '');
+    // You're using the app: the PC checks for highlight questions every few seconds for a while.
+    if (who.kind === 'user') noteOwnerActive(c);
   } catch (err) {
     if (err instanceof AuthError) return c.json({ error: err.message }, err.status);
     throw err;
