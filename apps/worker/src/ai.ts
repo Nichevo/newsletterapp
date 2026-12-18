@@ -325,6 +325,16 @@ export function registerAi(app: App) {
               })),
           }
         : { resting: before?.resting ?? [] }),
+      // Another program on the PC has the GPU (helpers from 0.19.0).
+      gpuPause:
+        hb.gpuPause && typeof hb.gpuPause === 'object'
+          ? {
+              by: String(hb.gpuPause.by ?? '').slice(0, 40) || 'another program',
+              reason: typeof hb.gpuPause.reason === 'string' ? hb.gpuPause.reason.slice(0, 200) : null,
+              since: Number(hb.gpuPause.since) || t,
+              until: Number(hb.gpuPause.until) || null,
+            }
+          : null,
       holdsReportedAt: holds.length ? t : (before?.holdsReportedAt ?? null),
       lastSeenAt: t,
       modelsSyncedAt: syncModels ? t : (before?.modelsSyncedAt ?? 0),

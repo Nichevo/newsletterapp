@@ -4,6 +4,7 @@ import { OUTPUT_SCHEMA } from './text';
 import { contextTokens, pcLimits } from './limits';
 import { logCall } from './activity';
 import { powerMeter } from './system';
+import { onGpu } from './gpupause';
 
 /**
  * One way of running a model. The app decides which model to use (the
@@ -134,26 +135,33 @@ export function providersFrom(cfg: LocalConfig): Provider[] {
   return list.map(logged);
 }
 
-/** Writes every model call to the AI activity log, whoever makes it. */
+/**
+ * Writes every model call to the AI activity log, whoever makes it, and holds
+ * it back while another program on the PC has asked for the GPU (gpupause.ts).
+ * Hosted models don't use the GPU, but they're held too: one rule is simpler
+ * for Forge to reason about.
+ */
 function logged(p: Provider): Provider {
   return {
     ...p,
-    async complete(model, system, user, opts) {
-      const usage: Usage = {};
-      const started = Date.now();
-      const meter = powerMeter();
-      const base = { provider: p.name, model, started, inputChars: system.length + user.length };
-      try {
-        const reply = await p.complete(model, system, user, { ...opts, usage });
-        logCall({ ...base, ended: Date.now(), ok: true, watts: meter.stop(), promptTokens: usage.promptTokens, outputTokens: usage.outputTokens, outputChars: reply.length });
-        if (opts?.usage) Object.assign(opts.usage, usage);
-        return reply;
-      } catch (err) {
-        logCall({ ...base, ended: Date.now(), ok: false, error: err instanceof Error ? err.message : String(err), watts: meter.stop(), outputChars: 0 });
-        throw err;
-      }
-    },
+    complete: (model, system, user, opts) => onGpu(p.name, model, () => logComplete(p, model, system, user, opts)),
   };
+}
+
+async function logComplete(p: Provider, model: string, system: string, user: string, opts?: CompleteOptions): Promise<string> {
+  const usage: Usage = {};
+  const started = Date.now();
+  const meter = powerMeter();
+  const base = { provider: p.name, model, started, inputChars: system.length + user.length };
+  try {
+    const reply = await p.complete(model, system, user, { ...opts, usage });
+    logCall({ ...base, ended: Date.now(), ok: true, watts: meter.stop(), promptTokens: usage.promptTokens, outputTokens: usage.outputTokens, outputChars: reply.length });
+    if (opts?.usage) Object.assign(opts.usage, usage);
+    return reply;
+  } catch (err) {
+    logCall({ ...base, ended: Date.now(), ok: false, error: err instanceof Error ? err.message : String(err), watts: meter.stop(), outputChars: 0 });
+    throw err;
+  }
 }
 
 export const findProvider = (providers: Provider[], ref: ModelRef) => providers.find((p) => p.name === ref.provider);

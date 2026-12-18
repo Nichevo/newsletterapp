@@ -38,6 +38,7 @@ import {
 import { itemText, OUTPUT_SCHEMA_WITH_BIAS, parseOutput } from './text';
 import { runBias } from './bias';
 import { maxChars, updateLimits } from './limits';
+import { configureGpuPause, gpuPause, pauseForApp, summaryClaimed, summaryFinished } from './gpupause';
 
 // The PC helper: every minute it checks in with the app, answers any
 // questions about highlighted text first, does any feed, website or
@@ -62,6 +63,7 @@ whenPassed((sites) => {
     .then((r) => log(`bot check: ${r.requeued} waiting articles from ${sites.join(', ')} go back in the queue`))
     .catch((err: unknown) => log(`bot check: could not tell the app the window closed: ${err instanceof Error ? err.message : String(err)}`));
 });
+configureGpuPause({ ollamaUrl: cfg.ollamaUrl, release: (ids) => app.release(ids) });
 const providers = providersFrom(cfg);
 const embeddings = new Embeddings(cfg, app);
 const once = process.argv.includes('--once');
@@ -122,6 +124,7 @@ async function heartbeat(): Promise<HelperConfig> {
     webSearch: cfg.braveApiKey ? 'brave' : null,
     embedStore: embeddings.model ? embeddings.store : null,
     embedCount: embeddings.count,
+    gpuPause: pauseForApp(),
     ...report,
     events,
   });
@@ -284,6 +287,8 @@ async function answerAsksNow(models: ModelRef[]): Promise<void> {
 async function checkAsks(): Promise<void> {
   if (Date.now() - lastPeek < askPollSeconds * 1000) return;
   lastPeek = Date.now();
+  // Questions wait while another program has the GPU.
+  if (gpuPause()) return;
   try {
     const { waiting } = await app.askPeek();
     if (waiting > 0) await answerAsks();
@@ -307,6 +312,8 @@ async function summariseQueue(config: HelperConfig) {
   if (!first) return log('No switched-on model is available on this PC');
 
   const { jobs } = await app.claim(config.batchSize);
+  // Handed straight back if the worker stops for a GPU pause mid-batch.
+  summaryClaimed(jobs.map((j) => j.itemId));
   for (const [i, job] of jobs.entries()) {
     // A question asked while this batch runs goes first.
     if (i > 0) await checkAsks();
@@ -344,11 +351,13 @@ async function summariseQueue(config: HelperConfig) {
       res = await app.result({ ...base, ok: false, seconds, watts, error, searches: lookups.searches });
       if (res.paused) log('The app paused AI after repeated failures');
     }
+    summaryFinished(job.itemId);
     if (res.paused) break;
     if (res.limited) {
       // Hand the rest of the batch straight back rather than letting it time out.
       const rest = jobs.slice(i + 1).map((j) => j.itemId);
       if (rest.length) await app.release(rest).catch(failed('release'));
+      rest.forEach(summaryFinished);
       log(`usage limit reached: ${res.limited.message}; back at ${until(res.limited.until)}`);
       break;
     }
@@ -609,6 +618,15 @@ async function tick(): Promise<number> {
   currentModels = config.models;
   askPollSeconds = config.askPollSeconds ?? askPollSeconds;
   updateLimits(config);
+  // Another program on the PC (Forge) has asked for the GPU: fetch feeds and pages, and nothing else.
+  const held = gpuPause();
+  if (held) {
+    log(`GPU paused by ${held.by}${held.reason ? ` (${held.reason})` : ''}${held.until ? ` until ${until(held.until)}` : ''}; fetching only`);
+    doing('fetching feeds and pages (GPU paused)');
+    await fetchQueue(config).catch(failed('fetch jobs'));
+    doing('waiting for the next round');
+    return config.pollSeconds;
+  }
   // Questions about highlights come first: someone is waiting for those.
   doing('answering questions');
   if (config.asksWaiting && !config.paused) await answerAsks(config.models);
@@ -620,28 +638,36 @@ async function tick(): Promise<number> {
   // Fetch problems must not hold up the summaries.
   doing('fetching feeds and pages');
   await fetchQueue(config).catch(failed('fetch jobs'));
+  if (gpuPause()) return config.pollSeconds;
   doing('summarising');
   await asActivity('summary', () => summariseQueue(config));
   // Embeddings after summaries, since they're made from the summary.
+  if (gpuPause()) return config.pollSeconds;
   doing('embedding items');
   await embeddings.run(config, checkAsks).catch(failed('embeddings'));
   // Story notes after embeddings, since items join stories once they're embedded.
+  if (gpuPause()) return config.pollSeconds;
   doing('story notes');
   await asActivity('story_note', () => storyNotes(config)).catch(failed('story notes'));
   // Morning catch-up next, since you may be waiting on it: themes from the embeddings, then one model call to name them.
+  if (gpuPause()) return config.pollSeconds;
   doing('morning catch-up');
   await asActivity('catch_up', () => runCatchUp(config, app, providers, embeddings, doing)).catch(failed('catch-up'));
   // Key sentences after the summaries: they're only for articles already summarised.
+  if (gpuPause()) return config.pollSeconds;
   doing('key sentences');
   await asActivity('key_sentences', () => keySentences(config)).catch(failed('key sentences'));
   await asActivity('studies', () => studiesAndLinks(config)).catch(failed('studies'));
   // Lean and establishment ratings for sources: a few short model calls, only when some are waiting.
+  if (gpuPause()) return config.pollSeconds;
   doing('rating sources');
   await runBias(config, app, providers, doing, checkAsks).catch(failed('source ratings'));
   // Weekly and monthly reviews: a few model calls and web searches, once a week.
+  if (gpuPause()) return config.pollSeconds;
   doing('reviews');
   await asActivity('review', () => runReview(config, app, cfg, providers, doing)).catch(failed('review'));
   // Feed suggestions last: weekly, and the least urgent.
+  if (gpuPause()) return config.pollSeconds;
   doing('feed suggestions');
   await asActivity('suggest', () => runSuggestions(config, app, cfg, embeddings, checkAsks)).catch(failed('feed suggestions'));
   doing('waiting for the next round');
@@ -661,9 +687,15 @@ async function main() {
     }
     if (once) return;
     // Wait for the next round, checking for highlight asks every few seconds meanwhile.
+    // When a GPU pause ends, the next round starts straight away.
     const nextRound = Date.now() + wait * 1000;
+    const wasHeld = Boolean(gpuPause());
     while (Date.now() < nextRound) {
       await new Promise((r) => setTimeout(r, Math.min(askPollSeconds * 1000, Math.max(nextRound - Date.now(), 0))));
+      if (wasHeld && !gpuPause()) {
+        log('GPU pause over; back to work');
+        break;
+      }
       if (Date.now() < nextRound - 1000) await checkAsks();
     }
   }
