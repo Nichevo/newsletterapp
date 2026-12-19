@@ -95,7 +95,7 @@ export const HELP = {
     'Only for articles from the last 14 days, so turning it on never queues thousands of old ones.',
   ]),
   storyAuto: h('Summarise every story automatically', [
-    'Your PC writes a summary of the whole story when it forms and again each time an article joins.',
+    'Your PC writes a summary of the whole story when it forms, and again when articles join (at most every 6 hours).',
     'Usual: off, as it keeps the PC busier. You can still ask for one on any story page, or switch it off for one story.',
   ]),
   storyCategories: h('Stories by category', [
