@@ -1127,6 +1127,8 @@ export interface ModelInfo extends ModelRef {
   /** Average rating (-1..1) and number of rated summaries, for the settings list. */
   avgRating: number | null;
   ratedCount: number;
+  /** With the work split: this is today's model (each switched-on model takes a whole day in turn). */
+  today?: boolean;
 }
 
 export type PromptScope = 'default' | 'category' | 'source';
@@ -1224,7 +1226,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.20.0';
+export const HELPER_VERSION = '0.20.1';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {

@@ -52,13 +52,51 @@ async function getJson<T>(url: string, headers: Record<string, string> = {}): Pr
   return (await res.json()) as T;
 }
 
+/** Whether each Ollama model can chat, by name and digest (a re-pulled model is asked again). */
+const chatCapable = new Map<string, boolean>();
+
+/**
+ * Asks Ollama what a model can do (/api/show "capabilities"); "completion" means it can chat.
+ * Older Ollama versions don't say: then names with "embed" in them are taken to be embedding-only.
+ */
+async function canChat(baseUrl: string, name: string, digest = ''): Promise<boolean> {
+  const key = `${name}@${digest}`;
+  const known = chatCapable.get(key);
+  if (known !== undefined) return known;
+  let ok = !/embed/i.test(name);
+  try {
+    const res = await fetch(`${baseUrl}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: name }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      const caps = ((await res.json()) as { capabilities?: unknown }).capabilities;
+      if (Array.isArray(caps) && caps.length) ok = caps.includes('completion');
+    } else {
+      // Not answered this time: guess by name, and ask again next round.
+      return ok;
+    }
+  } catch {
+    return ok;
+  }
+  chatCapable.set(key, ok);
+  return ok;
+}
+
 export function ollama(baseUrl: string): Provider {
   return {
     name: 'ollama',
     async listModels() {
-      const r = await getJson<{ models: { name: string; size?: number }[] }>(`${baseUrl}/api/tags`);
-      // Embedding-only models can't write summaries.
-      return r.models.filter((m) => !/embed/i.test(m.name)).map((m) => ({ name: m.name, sizeBytes: m.size }));
+      const r = await getJson<{ models: { name: string; size?: number; digest?: string }[] }>(`${baseUrl}/api/tags`);
+      // Embedding-only models can't write summaries: a model that can't chat (bge-m3, nomic-embed-text...)
+      // is never offered to the app, or summaries and questions handed to it fail straight away.
+      const out: { name: string; sizeBytes?: number }[] = [];
+      for (const m of r.models) {
+        if (await canChat(baseUrl, m.name, m.digest)) out.push({ name: m.name, sizeBytes: m.size });
+      }
+      return out;
     },
     async complete(model, system, user, opts) {
       const json = opts?.json !== false;

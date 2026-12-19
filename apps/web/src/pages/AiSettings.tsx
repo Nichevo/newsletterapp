@@ -297,7 +297,7 @@ function ModelsSection({
             <span style={{ minWidth: 0 }}>
               <strong style={{ fontSize: 14, wordBreak: 'break-all' }}>{m.name}</strong>
               <span className="cardrow__sub" style={{ display: 'block' }}>
-                {(mode === 'split' ? m.enabled && m.installed : i === models.findIndex((x) => x.enabled && x.installed)) ? 'In use · ' : ''}
+                {mode === 'split' ? (m.today ? 'Today · ' : '') : i === models.findIndex((x) => x.enabled && x.installed) ? 'In use · ' : ''}
                 {m.provider}
                 {m.sizeBytes ? ` · ${(m.sizeBytes / 1e9).toFixed(1)} GB` : ''}
                 {m.installed ? '' : ' · not installed'}
@@ -337,7 +337,7 @@ function ModelsSection({
         )}
         <span className="hint">
           {mode === 'split'
-            ? `Summaries are shared evenly between the ${inUse.length} switched-on, installed models: each batch of 5 goes to whichever has done the fewest in the last day, so the PC isn't swapping models for every item. Thumbs on each summary show up per model in AI statistics.`
+            ? `The ${inUse.length} switched-on, installed models take a whole day each, in this order (your local date), so the PC keeps one model loaded instead of swapping. Summaries, questions and story summaries all use today's model. Thumbs on each summary show up per model in AI statistics.`
             : 'The helper uses the first model that is switched on and installed. Switched-off models are never used.'}
         </span>
       </section>

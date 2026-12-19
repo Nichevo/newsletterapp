@@ -612,7 +612,12 @@ interface OverviewRef {
   at: number;
   /** Write a new summary each time an article joins the story. */
   auto?: boolean;
+  /** Articles joined since the last summary: write a new one at this time (at most one every OVERVIEW_GAP_MS). */
+  due?: number | null;
 }
+
+/** Automatic story summaries are rewritten at most this often; articles that join in between wait for the next one. */
+const OVERVIEW_GAP_MS = 6 * 3_600_000;
 
 async function loadOverviews(env: Env): Promise<Record<string, OverviewRef>> {
   return (await readJson<Record<string, OverviewRef>>(env, 'story_overviews')) ?? {};
@@ -681,7 +686,7 @@ async function requestOverview(env: Env, storyId: string, refs: Record<string, O
   )
     .bind(id, `Story summary: ${title}`.slice(0, 120), `Summarise the whole story “${title}”`, prompt, timeline, t)
     .run();
-  refs[storyId] = { ...ref, askId: id, prevAskId: ref.askId, at: t };
+  refs[storyId] = { ...ref, askId: id, prevAskId: ref.askId, at: t, due: null };
   return true;
 }
 
@@ -691,6 +696,21 @@ async function requestOverview(env: Env, storyId: string, refs: Record<string, O
  * last two weeks (so matching old articles doesn't summarise old stories), unless the story
  * itself has it switched off.
  */
+/** Owed story summaries whose gap is up: a few per check-in. One settings row read when none are due. */
+async function dueOverviews(env: Env) {
+  const refs = await loadOverviews(env);
+  const t = now();
+  const due = Object.entries(refs).filter(([, r]) => r.due && r.due <= t);
+  if (!due.length) return;
+  const all = (await loadSettings(env)).stories.autoSummaries;
+  for (const [id, ref] of due.slice(0, 3)) {
+    if (ref.auto ?? all) await requestOverview(env, id, refs);
+    else ref.due = null;
+    if (refs[id]?.due) refs[id]!.due = null;
+  }
+  await saveOverviews(env, refs);
+}
+
 async function autoOverviews(env: Env, storyIds: Iterable<string>) {
   const ids = [...new Set(storyIds)];
   if (!ids.length) return;
@@ -704,6 +724,18 @@ async function autoOverviews(env: Env, storyIds: Iterable<string>) {
     if (ref?.auto === undefined) {
       const recent = await env.DB.prepare('SELECT 1 AS r FROM stories WHERE id = ? AND last_at >= ?').bind(id, now() - NOTE_DAYS * DAY).first();
       if (!recent) continue;
+    }
+    // Rewritten in the last few hours: the waiting one takes the new articles in, or the next
+    // rewrite is owed for when the gap is up (the helper's check-in writes it then).
+    if (ref?.askId && now() - ref.at < OVERVIEW_GAP_MS) {
+      const waiting = await env.DB.prepare("SELECT 1 AS w FROM asks WHERE id = ? AND status = 'pending'").bind(ref.askId).first();
+      if (!waiting) {
+        if (!ref.due) {
+          ref.due = ref.at + OVERVIEW_GAP_MS;
+          changed = true;
+        }
+        continue;
+      }
     }
     changed = (await requestOverview(env, id, refs)) || changed;
   }
@@ -741,6 +773,7 @@ async function notesWaiting(env: Env): Promise<boolean> {
 export async function storyHeartbeat(env: Env, paused: boolean): Promise<{ storyWaiting: boolean }> {
   await seedLooks(env).catch((err: unknown) => console.error('learning source looks failed', err));
   await assignStories(env, 25).catch((err: unknown) => console.error('story matching failed', err));
+  if (!paused) await dueOverviews(env).catch((err: unknown) => console.error('owed story summaries failed', err));
   return { storyWaiting: !paused && (await notesWaiting(env)) };
 }
 

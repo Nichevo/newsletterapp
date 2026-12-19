@@ -1227,7 +1227,7 @@ function StoriesSection({ settings, onSave }: { settings: AppSettings; onSave: (
           onChange={(v) => void onSave({ stories: { ...st, autoSummaries: v } })}
         />
         <span className="hint">
-          Your PC writes a whole-story summary as soon as a story forms, and writes it again each time an article joins. It covers stories from the last two
+          Your PC writes a whole-story summary as soon as a story forms, and writes it again when articles join, at most once every 6 hours. It covers stories from the last two
           weeks. You can still switch it off for one story on its page.
         </span>
         {settings.categories.length > 0 && (

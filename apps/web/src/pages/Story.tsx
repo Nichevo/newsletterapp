@@ -144,7 +144,7 @@ export function StoryPagePage() {
 }
 
 /**
- * The PC's summary of the whole story: asked for with a button, or rewritten each time an
+ * The PC's summary of the whole story: asked for with a button, or rewritten (at most every 6 hours) when an
  * article joins when "Update it when new articles join" is on. Checks back while it's being written.
  */
 function Overview({ storyId, overview, onChange }: { storyId: string; overview: StoryOverview | null; onChange: (o: StoryOverview) => void }) {
@@ -206,7 +206,7 @@ function Overview({ storyId, overview, onChange }: { storyId: string; overview: 
           </button>
         </div>
         <label className="switchrow">
-          <span style={{ fontSize: 14 }}>Update it when new articles join</span>
+          <span style={{ fontSize: 14 }}>Update it when new articles join (at most every 6 hours)</span>
           <input
             type="checkbox"
             checked={Boolean(overview?.auto)}

@@ -117,39 +117,27 @@ export const loadState = async (env: Env) => ({ ...NO_STATE, ...(await readJson<
 export const loadModelMode = async (env: Env): Promise<ModelMode> => ((await readJson<ModelMode>(env, 'model_mode')) === 'split' ? 'split' : 'first');
 
 /**
- * When the work is split, the switched-on model with the fewest runs in the last
- * day takes the whole batch. Whole batches rather than item by item, so the PC
- * isn't swapping models in and out of the GPU for every newsletter.
+ * When the work is split, the switched-on, installed models take a whole day each, in list
+ * order, by the reader's local date. One model a day keeps the PC from loading a different
+ * model into the GPU every few minutes, and still gives each model its turn.
  */
-async function pickSplitModel(env: Env): Promise<ModelRef | null> {
-  const row = await env.DB.prepare(
-    `SELECT models.provider, models.name FROM models
-     LEFT JOIN (SELECT provider, model, COUNT(*) AS n FROM ai_runs WHERE at > ? GROUP BY provider, model) runs
-       ON runs.provider = models.provider AND runs.model = models.name
-     WHERE models.enabled = 1 AND models.installed = 1
-     ORDER BY COALESCE(runs.n, 0), models.position LIMIT 1`,
-  )
-    .bind(now() - 86_400_000)
-    .first<ModelRef>();
-  return row ? { provider: row.provider, name: row.name } : null;
+async function todaysModel(env: Env): Promise<ModelRef | null> {
+  const rows = await env.DB.prepare('SELECT provider, name FROM models WHERE enabled = 1 AND installed = 1 ORDER BY position').all<ModelRef>();
+  if (!rows.results.length) return null;
+  const { timezone } = await loadSettings(env);
+  const local = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now()));
+  const day = Math.floor(Date.parse(`${local}T00:00:00Z`) / 86_400_000);
+  const pick = rows.results[day % rows.results.length]!;
+  return { provider: pick.provider, name: pick.name };
 }
 
-/**
- * When the work is split, each highlight question goes to the switched-on model that
- * answered fewest questions in the last day, so asks rotate between them too.
- */
+/** Summaries, when the work is split: today's model takes every batch. */
+const pickSplitModel = (env: Env) => todaysModel(env);
+
+/** Highlight questions and story summaries, when the work is split: today's model too. */
 export async function pickAskModel(env: Env): Promise<ModelRef | null> {
   if ((await loadModelMode(env)) !== 'split') return null;
-  const row = await env.DB.prepare(
-    `SELECT models.provider, models.name FROM models
-     LEFT JOIN (SELECT provider, model, COUNT(*) AS n FROM asks INDEXED BY asks_done WHERE done_at IS NOT NULL AND done_at > ? GROUP BY provider, model) recent
-       ON recent.provider = models.provider AND recent.model = models.name
-     WHERE models.enabled = 1 AND models.installed = 1
-     ORDER BY COALESCE(recent.n, 0), models.position LIMIT 1`,
-  )
-    .bind(now() - 86_400_000)
-    .first<ModelRef>();
-  return row ? { provider: row.provider, name: row.name } : null;
+  return todaysModel(env);
 }
 
 // ---------- Prompts ----------
@@ -762,6 +750,10 @@ export function registerAi(app: App) {
       avgRating: r.avg_rating,
       ratedCount: r.rated_count,
     }));
+    if ((await loadModelMode(c.env)) === 'split') {
+      const today = await todaysModel(c.env);
+      for (const m of models) if (today && m.provider === today.provider && m.name === today.name) m.today = true;
+    }
     return c.json(models);
   });
 
