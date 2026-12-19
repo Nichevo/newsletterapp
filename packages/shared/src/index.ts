@@ -1127,6 +1127,8 @@ export interface ModelInfo extends ModelRef {
   /** Average rating (-1..1) and number of rated summaries, for the settings list. */
   avgRating: number | null;
   ratedCount: number;
+  /** With the work split: this is today's model (each switched-on model takes a whole day in turn). */
+  today?: boolean;
 }
 
 export type PromptScope = 'default' | 'category' | 'source';

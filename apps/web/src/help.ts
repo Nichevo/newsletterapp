@@ -170,7 +170,7 @@ export const HELP = {
     'A short line about what you care about. The AI uses it for the "why it matters" line in summaries and when answering highlight questions.',
   ]),
   modelsMode: h('Everyday summaries use', [
-    'The first model: the top switched-on model does every summary. Split: items are shared between all switched-on models, to compare them or spread the load.',
+    'The first model: the top switched-on model does every summary. Split: the switched-on models take a whole day each, in turn, to compare them without the PC swapping models all day.',
     'Use Move up and Move down to set the order.',
   ]),
   summaryPrompts: h('Summary prompts', [
