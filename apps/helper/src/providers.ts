@@ -85,7 +85,7 @@ async function canChat(baseUrl: string, name: string, digest = ''): Promise<bool
   return ok;
 }
 
-export function ollama(baseUrl: string): Provider {
+export function ollama(baseUrl: string, keepAlive = '30s'): Provider {
   return {
     name: 'ollama',
     async listModels() {
@@ -103,6 +103,8 @@ export function ollama(baseUrl: string): Provider {
       const r = await postJson<{ message?: { content?: string }; prompt_eval_count?: number; eval_count?: number }>(`${baseUrl}/api/chat`, {
         model,
         stream: false,
+        // Let the model go soon after the last call of a batch, not Ollama's 5 minutes later.
+        keep_alive: keepAlive,
         ...(json ? { format: opts?.schema ?? OUTPUT_SCHEMA } : {}),
         options: { temperature: json ? 0.2 : 0.3, num_ctx: contextTokens(pcLimits.maxChars ?? 24_000) },
         messages: [
@@ -168,7 +170,7 @@ export function anthropic(apiKey: string): Provider {
 }
 
 export function providersFrom(cfg: LocalConfig): Provider[] {
-  const list = [ollama(cfg.ollamaUrl), ...cfg.openaiCompatible.map((p) => openaiCompatible(p.name, p.baseUrl, p.apiKey))];
+  const list = [ollama(cfg.ollamaUrl, cfg.keepAlive), ...cfg.openaiCompatible.map((p) => openaiCompatible(p.name, p.baseUrl, p.apiKey))];
   if (cfg.anthropicApiKey) list.push(anthropic(cfg.anthropicApiKey));
   return list.map(logged);
 }

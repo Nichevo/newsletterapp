@@ -26,6 +26,11 @@ export interface LocalConfig {
   activityLog: boolean;
   /** Days of activity log files kept. */
   activityLogDays: number;
+  /**
+   * How long Ollama keeps a model in graphics memory after the helper's last call to it
+   * (Ollama's own default is 5 minutes). Short, so the GPU is let go soon after a batch.
+   */
+  keepAlive: string;
 }
 
 /** %LOCALAPPDATA%\NewsletterHelper on Windows, ~/.newsletter-helper elsewhere. */
@@ -62,6 +67,7 @@ export function loadConfig(): LocalConfig {
     embedModel: embedModel(raw.embedModel),
     activityLog: raw.activityLog !== false,
     activityLogDays: typeof raw.activityLogDays === 'number' && raw.activityLogDays > 0 ? raw.activityLogDays : 30,
+    keepAlive: typeof raw.keepAlive === 'string' && /^\d+(ms|s|m|h)?$/.test(raw.keepAlive.trim()) ? raw.keepAlive.trim() : '30s',
   };
 }
 

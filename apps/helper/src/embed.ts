@@ -176,7 +176,7 @@ export class Embeddings {
     const base = { kind: 'embed' as const, provider: 'ollama', model: this.model ?? '', started, inputChars: input.reduce((a, t) => a + t.length, 0), outputChars: 0, items: texts.length };
     try {
       const r = await onGpu('ollama', this.model ?? '', () =>
-        this.post<{ embeddings?: number[][]; prompt_eval_count?: number }>('/api/embed', { model: this.model, input, truncate: true }),
+        this.post<{ embeddings?: number[][]; prompt_eval_count?: number }>('/api/embed', { model: this.model, input, truncate: true, keep_alive: this.cfg.keepAlive }),
       );
       if (!Array.isArray(r.embeddings) || r.embeddings.length !== texts.length) throw new Error('embedding reply had the wrong shape');
       logCall({ ...base, ended: Date.now(), ok: true, watts: meter.stop(), promptTokens: r.prompt_eval_count });
