@@ -3,6 +3,7 @@ import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, t
 import { sankey, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from 'd3-sankey';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { StatsTabs } from '../components/StatsTabs';
 import { SavedTabs } from './Highlights';
@@ -223,7 +224,7 @@ export function TopicsPage({ inSaved = false }: { inSaved?: boolean }) {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>{inSaved ? 'Saved' : 'Statistics'}</h1>

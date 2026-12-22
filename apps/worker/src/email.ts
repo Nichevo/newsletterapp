@@ -57,7 +57,8 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env): P
   const text = parsed?.text ?? (html ? htmlToText(html) : null);
   const snippet = text ? snippetOf(text) : null;
   const quick = quickSummary(html, text);
-  const receivedAt = parsed?.date ? Date.parse(parsed.date) || t : t;
+  // A sender whose clock runs ahead would otherwise sit on top of the inbox until that date.
+  const receivedAt = Math.min(parsed?.date ? Date.parse(parsed.date) || t : t, t);
   const date = new Date(t);
   const prefix = `${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 

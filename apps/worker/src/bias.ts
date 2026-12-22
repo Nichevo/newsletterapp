@@ -34,7 +34,7 @@ import type { Hono } from 'hono';
 import { readJson, writeJson } from './ai';
 import { levelSql, unreadCutoff } from './depth';
 import type { AppVariables, Env } from './env';
-import { newId, now } from './ids';
+import { chunks, newId, now } from './ids';
 
 type App = Hono<{ Bindings: Env; Variables: AppVariables }>;
 
@@ -239,18 +239,30 @@ export async function attachTilts(env: Env, items: ItemSummary[]): Promise<void>
   const s = await loadBiasSettings(env);
   if (!s.enabled || !s.articleHints) return;
   const ids = withSource.map((i) => i.id);
-  const hints = await env.DB.prepare(`SELECT item_id, lean, estab FROM item_bias WHERE wrong = 0 AND item_id IN (${ids.map(() => '?').join(',')})`)
-    .bind(...ids)
-    .all<{ item_id: string; lean: number; estab: number }>();
-  if (!hints.results.length) return;
+  const hints = (
+    await Promise.all(
+      chunks(ids).map((part) =>
+        env.DB.prepare(`SELECT item_id, lean, estab FROM item_bias WHERE wrong = 0 AND item_id IN (${part.map(() => '?').join(',')})`)
+          .bind(...part)
+          .all<{ item_id: string; lean: number; estab: number }>(),
+      ),
+    )
+  ).flatMap((r) => r.results);
+  if (!hints.length) return;
   const sources = [...new Set(withSource.map((i) => i.sourceId!))];
-  const rated = await env.DB.prepare(
-    `SELECT source_id, political, lean, estab, political_you, lean_you, estab_you FROM source_bias WHERE source_id IN (${sources.map(() => '?').join(',')})`,
-  )
-    .bind(...sources)
-    .all<BiasRow>();
-  const bySource = new Map(rated.results.map((r) => [r.source_id, inUse(r)]));
-  const byItem = new Map(hints.results.map((h) => [h.item_id, h]));
+  const rated = (
+    await Promise.all(
+      chunks(sources).map((part) =>
+        env.DB.prepare(
+          `SELECT source_id, political, lean, estab, political_you, lean_you, estab_you FROM source_bias WHERE source_id IN (${part.map(() => '?').join(',')})`,
+        )
+          .bind(...part)
+          .all<BiasRow>(),
+      ),
+    )
+  ).flatMap((r) => r.results);
+  const bySource = new Map(rated.map((r) => [r.source_id, inUse(r)]));
+  const byItem = new Map(hints.map((h) => [h.item_id, h]));
   for (const item of withSource) {
     const h = byItem.get(item.id);
     const src = bySource.get(item.sourceId!);

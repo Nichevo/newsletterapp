@@ -9,6 +9,7 @@ import { NearLinks, StoryBanner } from '../components/StoryBanner';
 import { useKeySentences } from '../components/KeySentences';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { goBack } from '../back';
 import { api, isPhone } from '../api';
 import { EmailBody } from '../components/EmailBody';
 import { tailStart } from '../adTail';
@@ -29,6 +30,11 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
   const navigate = useNavigate();
   const location = useLocation();
   const [item, setItem] = useState<ItemSummary | null>(null);
+  // Answers can arrive after you've moved on to the next article: they only change the one they're about.
+  const openId = useRef(id);
+  openId.current = id;
+  const updateItem = useCallback((next: ItemSummary) => setItem((cur) => (cur?.id === next.id ? next : cur)), []);
+  const patchItem = (itemId: string, patch: Partial<ItemSummary>) => setItem((cur) => (cur?.id === itemId ? { ...cur, ...patch } : cur));
   // The morning catch-up theme it was last grouped under (kept apart from tags).
   const [theme, setTheme] = useState<{ itemId: string; ref: CatchUpThemeRef } | null>(null);
   useEffect(() => {
@@ -129,7 +135,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     if (!item) return;
     try {
       const r = await api.setBringBack(item.id, dueAt);
-      setItem({ ...item, bringBack: r.bringBack });
+      patchItem(item.id, { bringBack: r.bringBack });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change the date');
     }
@@ -141,9 +147,10 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     if (!item) return;
     try {
       const updated = await api.itemAction(item.id, action);
-      setItem(updated);
+      updateItem(updated);
       onChanged();
-      if (action === 'archive') navigate(-1);
+      if (openId.current !== updated.id) return;
+      if (action === 'archive') goBack(navigate);
       // Bring back later: say when it comes back, with Change.
       if (action === 'save' || action === 'interesting') {
         window.clearTimeout(bbTimer.current);
@@ -151,7 +158,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
         bbTimer.current = window.setTimeout(() => setBbToast(null), 6000);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed');
+      if (openId.current === item.id) setError(err instanceof Error ? err.message : 'Action failed');
     }
   }
 
@@ -160,7 +167,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     if (!item) return;
     try {
       await api.setAdvert(item.id, advert);
-      setItem(await api.item(item.id));
+      updateItem(await api.item(item.id));
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
@@ -171,7 +178,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     if (!item?.ads) return;
     try {
       await api.setAdTailWrong(item.id, true);
-      setItem({ ...item, ads: { ...item.ads, tailWrong: true } });
+      patchItem(item.id, { ads: { ...item.ads, tailWrong: true } });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
     }
@@ -196,7 +203,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
   return (
     <div className="reader">
       <div className="reader__bar">
-        <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+        <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
           <IconBack />
         </button>
         <div className="reader__who">
@@ -252,7 +259,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
           <h1>{item.subject}</h1>
           {item.kind !== 'ai' && <ReaderBias itemId={item.id} sourceId={item.sourceId} sourceName={item.sourceName ?? item.fromName ?? 'its source'} />}
           {(item.savedAt || item.interestingAt || item.bringBack) && (
-            <BringBackLine item={item} showEmpty onChange={(bringBack) => setItem({ ...item, bringBack })} />
+            <BringBackLine item={item} showEmpty onChange={(bringBack) => patchItem(item.id, { bringBack })} />
           )}
           <div className="reader__chips">
             <span className="chip chip--outline">{longDate(item.receivedAt)}</span>
@@ -309,7 +316,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
             )}
           </div>
           {editTags && item.kind !== 'ai' && (
-            <TagEditor item={item} onChange={(r) => setItem({ ...item, ...r })} onClose={() => setEditTags(false)} />
+            <TagEditor item={item} onChange={(r) => patchItem(item.id, r)} onClose={() => setEditTags(false)} />
           )}
           {marks.place === 'bottom' && marks.noteCount > 0 && (
             <button className="chip chip--ai notes-jump" onClick={marks.scrollToNotes}>
@@ -328,7 +335,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
             </div>
           )}
           {item.story && <StoryBanner itemId={item.id} />}
-          {item.summary && <AiSummary item={item} onItem={setItem} marks={marks} />}
+          {item.summary && <AiSummary item={item} onItem={updateItem} marks={marks} />}
           {keys.legend}
           {keys.line}
           {item.kind !== 'ai' && (
@@ -348,6 +355,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
               onFetched={async () => {
                 const i = await api.item(item.id);
                 const b = await api.itemBody(item.id, i.bodyVersion);
+                if (openId.current !== i.id) return;
                 setItem(i);
                 setBody(b);
               }}
@@ -448,7 +456,9 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
           <NearLinks
             itemId={item.id}
             onJoined={async () => {
-              setItem(await api.item(item.id));
+              const joined = await api.item(item.id);
+              if (openId.current !== joined.id) return;
+              setItem(joined);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
@@ -460,9 +470,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
             item={item}
             onDeleted={() => {
               onChanged();
-              // Opened straight from a link (or a share): there's no list in the app to go back to.
-              if (location.key === 'default') navigate('/', { replace: true });
-              else navigate(-1);
+              goBack(navigate);
             }}
           />
         )}

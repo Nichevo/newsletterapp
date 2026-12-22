@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { IconBack } from '../icons';
 
@@ -45,7 +46,7 @@ function itemsCsv(items: Record<string, unknown>[]): string {
   return [ITEM_COLUMNS.join(','), ...rows].join('\n') + '\n';
 }
 
-const KEY_TABLES = ['key_sentences', 'studies', 'study_cites', 'study_maybe', 'links', 'link_cites', 'ks_runs', 'ks_daily', 'security_breaches', 'security_hits', 'security_events', 'item_ads', 'tag_edits'];
+const KEY_TABLES = ['key_sentences', 'studies', 'study_cites', 'study_maybe', 'links', 'link_cites', 'ks_runs', 'ks_daily', 'security_breaches', 'security_hits', 'security_events', 'item_ads', 'item_returns', 'source_bias', 'item_bias', 'tag_edits'];
 
 const parseJson = (v: unknown): unknown[] => {
   try {
@@ -153,7 +154,7 @@ export function ExportPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>Backup and export</h1>

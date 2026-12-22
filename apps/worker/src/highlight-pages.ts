@@ -8,6 +8,7 @@ import type {
 } from '@newsletterapp/shared';
 import type { Hono } from 'hono';
 import { dayKey } from './digest';
+import { containsSql } from './db';
 import type { AppVariables, Env } from './env';
 import { now } from './ids';
 import { CATEGORY_SQL, dayStart, shiftDay } from './reading';
@@ -44,10 +45,8 @@ export function registerHighlightPages(app: App) {
     const where = ['h.deleted_at IS NULL', 'h.created_at < ?'];
     const binds: (string | number)[] = [before];
     if (q) {
-      // Escape LIKE wildcards so "50%" means 50%.
-      const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      where.push("(h.quote LIKE ? ESCAPE '\\' OR h.context LIKE ? ESCAPE '\\' OR items.subject LIKE ? ESCAPE '\\')");
-      binds.push(like, like, like);
+      where.push(`(${['h.quote', 'h.context', 'items.subject'].map(containsSql).join(' OR ')})`);
+      binds.push(q, q, q);
     }
     if (sourceId) {
       where.push('items.source_id = ?');

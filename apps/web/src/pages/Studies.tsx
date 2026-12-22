@@ -1,6 +1,7 @@
 import type { LinkDetail, LinkSummary, StudyDetail, StudySummary } from '@newsletterapp/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { agoText, shortTime } from '../format';
 import { IconBack } from '../icons';
@@ -188,7 +189,7 @@ function BackBar({ title }: { title: string }) {
   return (
     <header className="topbar">
       <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+        <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
           <IconBack />
         </button>
         <h1>{title}</h1>

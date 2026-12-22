@@ -9,6 +9,7 @@ import {
 } from '@newsletterapp/shared';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { shortTime } from '../format';
 import { AddressRow } from '../components/AddressRow';
@@ -62,7 +63,7 @@ export function AddPage({ me }: { me: Me }) {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>Add</h1>

@@ -2,7 +2,7 @@ import { keysShown } from '../keySentences';
 import { AI_MAX_CHARS_CHOICES, PDF_PAGES_CHOICES, STORY_DAYS_CHOICES, MAX_REVIEW_SEARCHES, REVIEW_CHART_WEEKS, REVIEW_PARTS, MY_TAGS_TO_AI, MY_TAG_MEANING_MAX, CATCH_UP_LEVELS, type CatchUpSettings, type AppSettings, type MyTagStats, type Me, type ReviewKind, type ReviewQuality, type ReviewSettings, type Source, type SummaryKind } from '@newsletterapp/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, signOut } from '../api';
 import {
   DENSITIES,
   TEXT_SIZES,
@@ -171,7 +171,14 @@ export function SettingsPage({
               </span>
             </div>
           </div>
-          <a href="/cdn-cgi/access/logout" className="cardrow">
+          <a
+            href="/cdn-cgi/access/logout"
+            className="cardrow"
+            onClick={(e) => {
+              e.preventDefault();
+              void signOut();
+            }}
+          >
             <div className="cardrow__main">
               <span className="cardrow__title">Sign out</span>
             </div>

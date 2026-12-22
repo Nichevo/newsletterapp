@@ -25,7 +25,7 @@ export default {
   // Every run ends with the service status checks that are due, then works out the app's own problems.
   scheduled: async (event, env) => {
     if (event.cron === HOURLY) {
-      await scoreRecentItems(env);
+      await scoreRecentItems(env).catch((err: unknown) => console.error('scoring failed', err));
       await buildReviewsIfDue(env).catch((err: unknown) => console.error('reviews failed', err));
       // Morning catch-up: at its hour, or after a long break with a big pile.
       await buildCatchUpIfDue(env).catch((err: unknown) => console.error('catch-up failed', err));
@@ -39,7 +39,7 @@ export default {
       await queueBiasRatings(env).catch((err: unknown) => console.error('queueing bias ratings failed', err));
     }
     await snapshotBacklog(env).catch((err: unknown) => console.error('backlog snapshot failed', err));
-    await runFeedChecks(env);
+    await runFeedChecks(env).catch((err: unknown) => console.error('feed checks failed', err));
     // Service status pages (Settings > System status): a few small checks per run.
     await runStatusChecks(env, event.cron === HOURLY).catch((err: unknown) => console.error('status checks failed', err));
     // App problems (a source gone quiet, a site turning the PC away, the helper offline): the inbox's Status button and banner.

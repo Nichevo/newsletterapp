@@ -162,8 +162,11 @@ export function InboxPage({
     setTrialPick(v);
   }
 
+  // Only the latest request may fill the list: a slow answer for the filters you just left is dropped.
+  const loadSeq = useRef(0);
   const load = useCallback(
     async (append: boolean) => {
+      const seq = ++loadSeq.current;
       setLoading(true);
       setError(null);
       try {
@@ -173,14 +176,15 @@ export function InboxPage({
           keys: wantKeys || trial !== 'list',
           limit: trial !== 'list' ? TRIAL_PAGE : undefined,
         });
+        if (seq !== loadSeq.current) return;
         setItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setCursor(res.nextCursor);
         if (!append) setListCounts(res.counts ?? null);
         if (!append && filters.category && res.categorySources) setCatSources({ category: filters.category, ids: res.categorySources });
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not load');
+        if (seq === loadSeq.current) setError(err instanceof Error ? err.message : 'Could not load');
       } finally {
-        setLoading(false);
+        if (seq === loadSeq.current) setLoading(false);
       }
     },
     [filters, cursor, wantKeys, trial],

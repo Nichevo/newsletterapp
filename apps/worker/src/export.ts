@@ -32,6 +32,9 @@ export const EXPORT_TABLES = [
   'tag_edits',
 ] as const;
 
+/** The ones stored without a rowid (small): paged in the order of their own key. */
+const KEYED_TABLES = { source_bias: 'source_id', item_bias: 'item_id' } as const;
+
 type App = Hono<{ Bindings: Env; Variables: AppVariables }>;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -152,6 +155,11 @@ ${body}
     const name = c.req.param('name');
     if (!EXPORT_TABLES.includes(name as (typeof EXPORT_TABLES)[number])) return c.json({ error: 'unknown table' }, 404);
     const after = Number(c.req.query('after') ?? 0) || 0;
+    if (name in KEYED_TABLES) {
+      const key = KEYED_TABLES[name as keyof typeof KEYED_TABLES];
+      const page = await c.env.DB.prepare(`SELECT * FROM ${name} ORDER BY ${key} LIMIT ${PAGE} OFFSET ?`).bind(after).all<Record<string, unknown>>();
+      return c.json({ rows: page.results, next: page.results.length === PAGE ? after + PAGE : null });
+    }
     const rows = await c.env.DB.prepare(`SELECT rowid AS n, * FROM ${name} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`)
       .bind(after)
       .all<{ n: number } & Record<string, unknown>>();

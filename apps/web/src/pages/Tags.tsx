@@ -1,6 +1,7 @@
 import type { TagList } from '@newsletterapp/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { TagChip } from '../components/TagChip';
 import { IconBack } from '../icons';
@@ -70,7 +71,7 @@ export function TagsPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <input

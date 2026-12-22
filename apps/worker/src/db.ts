@@ -16,6 +16,22 @@ import type {
   Source,
 } from '@newsletterapp/shared';
 
+/**
+ * "This column contains the bound text", ignoring case. Not LIKE: D1 refuses LIKE
+ * patterns over 50 characters, so searching for a pasted sentence would fail.
+ */
+export const containsSql = (column: string) => `instr(lower(COALESCE(${column}, '')), lower(?)) > 0`;
+
+/**
+ * For files served from the app's own address (uploads, saved pictures): a web page or an SVG
+ * opened on its own may show itself, but not run scripts as if it were the app. Not for PDFs:
+ * a sandbox stops the browser's PDF viewer.
+ */
+export const fileSafety = (type: string): Record<string, string> => ({
+  'X-Content-Type-Options': 'nosniff',
+  ...(type.startsWith('application/pdf') ? {} : { 'Content-Security-Policy': "script-src 'none'; sandbox" }),
+});
+
 // Row shapes as they come out of D1 (snake_case, integers for booleans).
 
 export interface AddressRow {

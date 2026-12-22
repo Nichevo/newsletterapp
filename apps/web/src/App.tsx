@@ -1,8 +1,9 @@
 import { adoptSwipeDistances } from './prefs';
 import { NO_PROBLEMS, NO_SECURITY, NO_STATUS, type Counts, type Me } from '@newsletterapp/shared';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { ApiError, SIGNIN_NEEDED, api, signInAgain } from './api';
+import { ApiError, SIGNIN_NEEDED, api, rememberMe, rememberedMe, signInAgain } from './api';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { TabBar } from './components/TabBar';
 import { AddPage } from './pages/Add';
 import { AskPage } from './pages/Ask';
@@ -67,27 +68,64 @@ export default function App() {
     api.counts().then(setCounts).catch(() => undefined);
   }, []);
 
-  useEffect(() => {
+  // The app couldn't be reached on opening ('offline'), or answered with an error ('trouble'): opened
+  // with what this device remembers meanwhile. Once it's back, the page on screen loads afresh.
+  const [unreachable, setUnreachable] = useState<'offline' | 'trouble' | null>(null);
+  const wasUnreachable = useRef(false);
+  const [round, setRound] = useState(0);
+
+  const start = useCallback(() => {
+    const use = (m: Me) => {
+      // Swipe distances saved with the account win over whatever this browser kept (or lost).
+      adoptSwipeDistances(m.swipe);
+      setMe(m);
+      setKeysShown(m.keySentencesOn);
+      setAuthError(null);
+    };
     api
       .me()
       .then((m) => {
-        // Swipe distances saved with the account win over whatever this browser kept (or lost).
-        adoptSwipeDistances(m.swipe);
-        setMe(m);
-        setKeysShown(m.keySentencesOn);
+        rememberMe(m);
+        use(m);
+        setUnreachable(null);
+        if (wasUnreachable.current) setRound((n) => n + 1);
+        wasUnreachable.current = false;
         refreshCounts();
       })
       .catch((err: unknown) => {
-        if (err instanceof ApiError) setAuthError(err);
+        const problem = err instanceof ApiError ? err : new ApiError(err instanceof Error ? err.message : 'Something went wrong', 0);
+        // No connection, or the server is having trouble: not a reason to keep you out.
+        const known = problem.status === 0 || (problem.status >= 500 && problem.code !== 'setup') ? rememberedMe() : null;
+        if (known) {
+          use(known);
+          setUnreachable(problem.status >= 500 && problem.code !== 'offline' ? 'trouble' : 'offline');
+          wasUnreachable.current = true;
+        } else setAuthError(problem);
       });
   }, [refreshCounts]);
+  useEffect(start, [start]);
+
+  // Try again by itself when the connection returns or the app comes back to the screen.
+  const waiting = unreachable !== null || (authError !== null && authError.code !== 'setup');
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) start();
+    };
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [waiting, start]);
 
   // Not on opening an article: the reader shows no counts, and the inbox refreshes them on the way back.
   useEffect(() => {
     if (me && !location.pathname.startsWith('/item/')) refreshCounts();
   }, [location.pathname, me, refreshCounts]);
 
-  if (authError) return <SetupNotice error={authError} />;
+  if (authError) return <SetupNotice error={authError} onRetry={start} />;
   if (!me) return <div className="spinner">Loading…</div>;
 
   const isReader = location.pathname.startsWith('/item/');
@@ -96,114 +134,129 @@ export default function App() {
     <div className="app">
       {signinNeeded && (
         <div className="signin-bar" role="alert">
-          <span>Your sign-in on this device has run out, so articles can't load.</span>
+          <span>Your sign-in on this device has run out. You may be seeing saved copies, and changes won't be kept until you sign in.</span>
           <button className="btn btn--small btn--primary" onClick={signInAgain}>
             Sign in again
           </button>
         </div>
       )}
-      <Routes>
-        <Route path="/" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />
-        <Route path="/review" element={<ReviewPage on={me.reviewsOn} />} />
-        <Route path="/review/day" element={<CatchUpRoute />} />
-        <Route path="/review/day/:id/:themeId" element={<CatchUpThemePage />} />
-        <Route path="/review/:id" element={<ReviewPage on={me.reviewsOn} />} />
-        <Route path="/digest" element={<Navigate to="/review" replace />} />
-        <Route path="/saved" element={<InboxPage key="saved" mode="saved" me={me} counts={counts} onChanged={refreshCounts} />} />
-        <Route
-          path="/saved/interesting"
-          element={<InboxPage key="interesting" mode="interesting" me={me} counts={counts} onChanged={refreshCounts} />}
-        />
-        <Route path="/saved/highlights" element={<HighlightsPage />} />
-        <Route path="/saved/stories" element={<StoriesPage />} />
-        <Route
-          path="/saved/topics"
-          element={
-            <Suspense fallback={<div className="spinner">Loading…</div>}>
-              <TopicsPage inSaved />
-            </Suspense>
-          }
-        />
-        <Route path="/item/:id" element={<ReaderPage onChanged={refreshCounts} keySentencesOn={me.keySentencesOn} />} />
-        <Route path="/senders" element={<SendersPage onChanged={refreshCounts} />} />
-        <Route path="/add" element={<AddPage me={me} />} />
-        <Route path="/ask" element={<AskPage />} />
-        <Route path="/search" element={<SearchPage />} />
-        <Route
-          path="/settings"
-          element={
-            <SettingsPage
-              me={me}
-              onReviewsChange={(on) => setMe((m) => (m ? { ...m, reviewsOn: on } : m))}
-              onGroupChange={(on) => setMe((m) => (m ? { ...m, groupSameNews: on } : m))}
-            />
-          }
-        />
-        <Route path="/source/:id" element={<SourcePage />} />
-        <Route path="/settings/ai" element={<AiSettingsPage />} />
-        <Route path="/settings/ai/usage" element={<AiUsagePage />} />
-        <Route path="/settings/ai/highlights" element={<HighlightPromptsPage />} />
-        <Route path="/settings/ai/web-search" element={<WebSearchPage />} />
-        <Route
-          path="/settings/ai/key-sentences"
-          element={
-            <KeySentencesPage
-              onChange={(on) => {
-                setKeysShown(on);
-                setMe((m) => (m ? { ...m, keySentencesOn: on } : m));
-              }}
-            />
-          }
-        />
-        <Route path="/settings/ai/sites" element={<PcSitesPage />} />
-        <Route path="/settings/ai/bias" element={<BiasSettingsPage />} />
-        <Route path="/settings/send" element={<SendPagesPage />} />
-        <Route path="/settings/sources" element={<SourcesPage />} />
-        <Route path="/settings/sources/suggested" element={<SuggestedPage />} />
-        <Route path="/settings/sources/follow" element={<FollowListPage />} />
-        <Route path="/follow" element={<FollowListPage />} />
-        <Route path="/follow/:id" element={<FollowLookupPage />} />
-        <Route path="/settings/sources/suggested/learnt" element={<SuggestedLearntPage />} />
-        <Route path="/settings/export" element={<ExportPage />} />
-        <Route path="/stats" element={<ReadingStatsPage />} />
-        <Route path="/stats/reading" element={<ReadingStatsPage />} />
-        <Route path="/stats/ai" element={<StatsPage />} />
-        <Route path="/stats/pc" element={<PcFetchStatsPage />} />
-        <Route
-          path="/stats/topics"
-          element={
-            <Suspense fallback={<div className="spinner">Loading…</div>}>
-              <TopicsPage />
-            </Suspense>
-          }
-        />
-        <Route path="/tags" element={<TagsPage />} />
-        <Route path="/status" element={<StatusPage onChanged={refreshCounts} />} />
-        <Route path="/status/log" element={<AppLogPage />} />
-        <Route path="/status/:id" element={<StatusIncidentPagePage />} />
-        <Route path="/settings/status" element={<StatusSettingsPage onChanged={refreshCounts} />} />
-        <Route path="/security" element={<SecurityPage onChanged={refreshCounts} />} />
-        <Route path="/security/breach/:name" element={<SecurityBreachPagePage onChanged={refreshCounts} />} />
-        <Route path="/security/mail/:id" element={<SecurityMailPagePage onChanged={refreshCounts} />} />
-        <Route path="/settings/security" element={<SecuritySettingsPage onChanged={refreshCounts} />} />
-        <Route path="/settings/security/past" element={<AddPastBreachesPage onChanged={refreshCounts} />} />
-        <Route path="/story/:id" element={<StoryPagePage />} />
-        <Route path="/studies" element={<StudiesPage />} />
-        <Route path="/study/:id" element={<StudyPage />} />
-        <Route path="/link/:id" element={<LinkPage />} />
-        <Route path="/stats/stories" element={<StoryStatsPage />} />
-        <Route path="/stats/balance" element={<BalanceStatsPage />} />
-        <Route path="/stats/key-sentences" element={<KeyStatsPage />} />
-        <Route path="/tag/*" element={<TagPagePage />} />
-        <Route path="*" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />
-      </Routes>
+      {unreachable && !signinNeeded && (
+        <div className="signin-bar" role="status">
+          <span>
+            {unreachable === 'trouble'
+              ? 'The app is having trouble answering right now, so some things may not load.'
+              : "Can't reach the app right now, so you're seeing what this device saved."}
+          </span>
+          <button className="btn btn--small" onClick={start}>
+            Try again
+          </button>
+        </div>
+      )}
+      <ErrorBoundary key={round} path={location.pathname}>
+        <Routes>
+          <Route path="/" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />
+          <Route path="/review" element={<ReviewPage on={me.reviewsOn} />} />
+          <Route path="/review/day" element={<CatchUpRoute />} />
+          <Route path="/review/day/:id/:themeId" element={<CatchUpThemePage />} />
+          <Route path="/review/:id" element={<ReviewPage on={me.reviewsOn} />} />
+          <Route path="/digest" element={<Navigate to="/review" replace />} />
+          <Route path="/saved" element={<InboxPage key="saved" mode="saved" me={me} counts={counts} onChanged={refreshCounts} />} />
+          <Route
+            path="/saved/interesting"
+            element={<InboxPage key="interesting" mode="interesting" me={me} counts={counts} onChanged={refreshCounts} />}
+          />
+          <Route path="/saved/highlights" element={<HighlightsPage />} />
+          <Route path="/saved/stories" element={<StoriesPage />} />
+          <Route
+            path="/saved/topics"
+            element={
+              <Suspense fallback={<div className="spinner">Loading…</div>}>
+                <TopicsPage inSaved />
+              </Suspense>
+            }
+          />
+          <Route path="/item/:id" element={<ReaderPage onChanged={refreshCounts} keySentencesOn={me.keySentencesOn} />} />
+          <Route path="/senders" element={<SendersPage onChanged={refreshCounts} />} />
+          <Route path="/add" element={<AddPage me={me} />} />
+          <Route path="/ask" element={<AskPage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route
+            path="/settings"
+            element={
+              <SettingsPage
+                me={me}
+                onReviewsChange={(on) => setMe((m) => (m ? { ...m, reviewsOn: on } : m))}
+                onGroupChange={(on) => setMe((m) => (m ? { ...m, groupSameNews: on } : m))}
+              />
+            }
+          />
+          <Route path="/source/:id" element={<SourcePage />} />
+          <Route path="/settings/ai" element={<AiSettingsPage />} />
+          <Route path="/settings/ai/usage" element={<AiUsagePage />} />
+          <Route path="/settings/ai/highlights" element={<HighlightPromptsPage />} />
+          <Route path="/settings/ai/web-search" element={<WebSearchPage />} />
+          <Route
+            path="/settings/ai/key-sentences"
+            element={
+              <KeySentencesPage
+                onChange={(on) => {
+                  setKeysShown(on);
+                  setMe((m) => (m ? { ...m, keySentencesOn: on } : m));
+                }}
+              />
+            }
+          />
+          <Route path="/settings/ai/sites" element={<PcSitesPage />} />
+          <Route path="/settings/ai/bias" element={<BiasSettingsPage />} />
+          <Route path="/settings/send" element={<SendPagesPage />} />
+          <Route path="/settings/sources" element={<SourcesPage />} />
+          <Route path="/settings/sources/suggested" element={<SuggestedPage />} />
+          <Route path="/settings/sources/follow" element={<FollowListPage />} />
+          <Route path="/follow" element={<FollowListPage />} />
+          <Route path="/follow/:id" element={<FollowLookupPage />} />
+          <Route path="/settings/sources/suggested/learnt" element={<SuggestedLearntPage />} />
+          <Route path="/settings/export" element={<ExportPage />} />
+          <Route path="/stats" element={<ReadingStatsPage />} />
+          <Route path="/stats/reading" element={<ReadingStatsPage />} />
+          <Route path="/stats/ai" element={<StatsPage />} />
+          <Route path="/stats/pc" element={<PcFetchStatsPage />} />
+          <Route
+            path="/stats/topics"
+            element={
+              <Suspense fallback={<div className="spinner">Loading…</div>}>
+                <TopicsPage />
+              </Suspense>
+            }
+          />
+          <Route path="/tags" element={<TagsPage />} />
+          <Route path="/status" element={<StatusPage onChanged={refreshCounts} />} />
+          <Route path="/status/log" element={<AppLogPage />} />
+          <Route path="/status/:id" element={<StatusIncidentPagePage />} />
+          <Route path="/settings/status" element={<StatusSettingsPage onChanged={refreshCounts} />} />
+          <Route path="/security" element={<SecurityPage onChanged={refreshCounts} />} />
+          <Route path="/security/breach/:name" element={<SecurityBreachPagePage onChanged={refreshCounts} />} />
+          <Route path="/security/mail/:id" element={<SecurityMailPagePage onChanged={refreshCounts} />} />
+          <Route path="/settings/security" element={<SecuritySettingsPage onChanged={refreshCounts} />} />
+          <Route path="/settings/security/past" element={<AddPastBreachesPage onChanged={refreshCounts} />} />
+          <Route path="/story/:id" element={<StoryPagePage />} />
+          <Route path="/studies" element={<StudiesPage />} />
+          <Route path="/study/:id" element={<StudyPage />} />
+          <Route path="/link/:id" element={<LinkPage />} />
+          <Route path="/stats/stories" element={<StoryStatsPage />} />
+          <Route path="/stats/balance" element={<BalanceStatsPage />} />
+          <Route path="/stats/key-sentences" element={<KeyStatsPage />} />
+          <Route path="/tag/*" element={<TagPagePage />} />
+          <Route path="*" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />
+        </Routes>
+      </ErrorBoundary>
       {!isReader && <TabBar pendingSenders={counts.pendingSenders} showReview={me.reviewsOn} />}
     </div>
   );
 }
 
-function SetupNotice({ error }: { error: ApiError }) {
-  if (error.status === 503) {
+/** The app can't open: not set up, signed out, the wrong account, or no answer. Each says which. */
+function SetupNotice({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+  if (error.code === 'setup') {
     return (
       <div className="setup">
         <h1>Almost there</h1>
@@ -215,15 +268,42 @@ function SetupNotice({ error }: { error: ApiError }) {
       </div>
     );
   }
+  if (error.status === 401) {
+    return (
+      <div className="setup">
+        <h1>You're signed out</h1>
+        <p className="muted">Sign in to carry on where you left off.</p>
+        <p>
+          <button className="btn btn--small btn--primary" onClick={signInAgain}>
+            Sign in
+          </button>
+        </p>
+      </div>
+    );
+  }
+  if (error.status === 403) {
+    return (
+      <div className="setup">
+        <h1>Can't sign you in</h1>
+        <p className="muted">{error.message}</p>
+        <p>
+          <a href="/cdn-cgi/access/logout">Sign out and use another account</a>
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="setup">
-      <h1>Can't sign you in</h1>
-      <p className="muted">{error.message}</p>
+      <h1>Can't reach the app</h1>
+      <p className="muted">
+        {error.status >= 500 && error.code !== 'offline'
+          ? "The app is having trouble answering. This isn't your sign-in; try again in a moment."
+          : 'You may be offline. It tries again when the connection is back.'}
+      </p>
       <p>
-        <button className="btn btn--small btn--primary" onClick={signInAgain}>
-          Sign in again
-        </button>{' '}
-        <a href="/">Try again</a>
+        <button className="btn btn--small btn--primary" onClick={onRetry}>
+          Try again
+        </button>
       </p>
     </div>
   );

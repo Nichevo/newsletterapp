@@ -1,6 +1,7 @@
 import type { AiBacklogView, AiStatsRow, ModelRating, WaitBucket } from '@newsletterapp/shared';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { BarChart, dayName, dayTick, hourTick, RangeSwitch, shortDate } from '../components/BarChart';
 import { RatingChart, type RatingBucket } from '../components/RatingChart';
@@ -34,7 +35,7 @@ export function StatsPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>Statistics</h1>
