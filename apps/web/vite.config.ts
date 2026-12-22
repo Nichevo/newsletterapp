@@ -11,6 +11,20 @@ import { VitePWA } from 'vite-plugin-pwa';
  * this file's scope.
  */
 const apiFailurePlugin = {
+  /**
+   * The sign-in has run out: Access answers with a redirect to its login page. Without this a
+   * saved copy was shown as if all was well, for up to a day. Now the app is told (it shows
+   * "Sign in again") and, by failing here, the saved copy is still shown underneath.
+   * Goes with `redirect: 'manual'` in fetchOptions, or the redirect can't be seen.
+   */
+  fetchDidSucceed: async ({ response }: { response: Response }) => {
+    if (response.type !== 'opaqueredirect') return response;
+    const pages = await (self as unknown as { clients: { matchAll(o: object): Promise<{ postMessage(m: object): void }[]> } }).clients.matchAll({
+      type: 'window',
+    });
+    for (const page of pages) page.postMessage({ type: 'reader:signin-needed' });
+    throw new Error('signin');
+  },
   handlerDidError: async ({ request }: { request: Request }) => {
     let signin = false;
     try {
@@ -77,6 +91,7 @@ export default defineConfig({
             urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/items') && url.pathname.endsWith('/body'),
             handler: 'NetworkFirst',
             options: {
+              fetchOptions: { redirect: 'manual' },
               cacheName: 'item-bodies',
               expiration: { maxEntries: 300, maxAgeSeconds: 7 * 24 * 3600 },
               plugins: [apiFailurePlugin],
@@ -84,10 +99,17 @@ export default defineConfig({
           },
           {
             // Not page opens (mode 'navigate'): "Sign in again" opens /api/signin as a page so
-            // Cloudflare Access can show its login screen.
-            urlPattern: ({ url, request }) => request.method === 'GET' && request.mode !== 'navigate' && url.pathname.startsWith('/api/'),
+            // Cloudflare Access can show its login screen. Nor pictures, files and exports: they are
+            // big, the browser keeps its own copy, and here they pushed the saved inbox out.
+            urlPattern: ({ url, request }) =>
+              request.method === 'GET' &&
+              request.mode !== 'navigate' &&
+              url.pathname.startsWith('/api/') &&
+              !url.pathname.startsWith('/api/export/') &&
+              !/^\/api\/items\/[^/]+\/(picture|file|raw|images\/\d+)$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
+              fetchOptions: { redirect: 'manual' },
               cacheName: 'api',
               networkTimeoutSeconds: 5,
               expiration: { maxEntries: 100, maxAgeSeconds: 24 * 3600 },

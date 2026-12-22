@@ -1,6 +1,7 @@
 import type { AiStatusView, AiUsageView, AppSettings, ModelInfo, ModelMode, ModelRef, PromptInfo, Source, TrialView } from '@newsletterapp/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { AdvertsSection, AiSummariesSection, MyTagsSection, useAppSettings } from './Settings';
 import { api } from '../api';
 import { useVisiblePolling } from '../poll';
@@ -52,7 +53,7 @@ export function AiSettingsPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>PC helper and AI</h1>

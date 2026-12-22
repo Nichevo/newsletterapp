@@ -1,6 +1,7 @@
 import type { AiCostSettings, AiLimits, AiUsageView, UsageBucket, UsageTotals } from '@newsletterapp/shared';
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { useVisiblePolling } from '../poll';
 import { BarChart, dayName, dayTick, hourTick, RangeSwitch, shortDate } from '../components/BarChart';
@@ -63,7 +64,7 @@ export function AiUsagePage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>AI usage and cost</h1>

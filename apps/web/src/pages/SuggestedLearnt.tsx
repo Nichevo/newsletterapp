@@ -1,6 +1,7 @@
 import type { SuggestLearnt, SuggestLearntPage } from '@newsletterapp/shared';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { relativeTime } from '../format';
 import { IconBack } from '../icons';
@@ -37,7 +38,7 @@ export function SuggestedLearntPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <div style={{ display: 'flex', flexDirection: 'column' }}>

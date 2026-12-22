@@ -123,7 +123,10 @@ import type {
 export class ApiError extends Error {
   constructor(
     message: string,
+    /** 0 = no answer at all. */
     public status: number,
+    /** The server's own word for it: 'signin', 'account', 'setup', 'busy' or 'offline'. */
+    public code: string | null = null,
   ) {
     super(message);
   }
@@ -137,31 +140,94 @@ export function signInAgain() {
   window.location.href = `/api/signin?to=${encodeURIComponent(window.location.pathname + window.location.search)}`;
 }
 
+const signinNeeded = () => window.dispatchEvent(new Event(SIGNIN_NEEDED));
+
+// The service worker shows a saved copy when it can, so it says separately that the sign-in has run out.
+navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
+  if ((e.data as { type?: string } | null)?.type === SIGNIN_NEEDED) signinNeeded();
+});
+
+/**
+ * fetch, for the app's own API. When the sign-in has run out, Cloudflare Access answers any call
+ * with a redirect to its login page on another site. Following it only gives a vague network
+ * error, so redirects are not followed: one here can only mean "sign in again".
+ */
+async function appFetch(path: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(path, { ...init, redirect: 'manual' });
+  if (res.type === 'opaqueredirect') {
+    signinNeeded();
+    throw new ApiError('Your sign-in has run out. Sign in again to carry on.', 401, 'signin');
+  }
+  return res;
+}
+
+/** Sends something nobody waits for (reading time); keepalive so it survives leaving the page. */
+function sendQuietly(path: string, body: unknown) {
+  void appFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+/** Who is signed in, kept on this device so the app still opens with no connection. */
+const ME_KEY = 'me';
+
+export function rememberMe(me: Me) {
+  try {
+    localStorage.setItem(ME_KEY, JSON.stringify(me));
+  } catch {
+    // Storage unavailable: the app just needs a connection to open.
+  }
+}
+
+export function rememberedMe(): Me | null {
+  try {
+    const me = JSON.parse(localStorage.getItem(ME_KEY) ?? 'null') as Me | null;
+    return me && typeof me.email === 'string' ? me : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Signs out of Cloudflare Access, after removing the articles and lists saved on this device. */
+export async function signOut() {
+  // With no connection the sign-out page can't open either, so nothing is removed.
+  if (navigator.onLine) {
+    try {
+      localStorage.removeItem(ME_KEY);
+      if ('caches' in window) await Promise.all(['api', 'item-bodies'].map((name) => caches.delete(name)));
+    } catch {
+      // Still sign out.
+    }
+  }
+  window.location.href = '/cdn-cgi/access/logout';
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await appFetch(path, {
       ...init,
       headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
     });
-  } catch {
-    // No answer at all (offline, or Access sending the call to its login page on another site).
-    throw new ApiError(
-      navigator.onLine ? "Couldn't reach the app. Your sign-in may have run out, or the connection dropped." : "You're offline.",
-      0,
-    );
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(navigator.onLine ? "Couldn't reach the app. The connection may have dropped." : "You're offline.", 0, 'offline');
   }
   if (!res.ok) {
     let message = res.statusText;
+    let code: string | null = null;
     try {
       const body = (await res.json()) as { error?: string; code?: string };
       if (body.error) message = body.error;
-      // The service worker's answer when Access redirected an API call to its login page.
-      if (body.code === 'signin') window.dispatchEvent(new Event(SIGNIN_NEEDED));
+      code = body.code ?? null;
+      if (code === 'signin') signinNeeded();
     } catch {
       // not JSON
     }
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, code);
   }
   return (await res.json()) as T;
 }
@@ -268,12 +334,7 @@ export const api = {
   /** Seconds inbox rows sat at the reading line; keepalive so it survives leaving the page. */
   glances: (input: GlanceInput) => {
     if (!input.items.length) return;
-    void fetch('/api/items/glances', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-      keepalive: true,
-    }).catch(() => undefined);
+    sendQuietly('/api/items/glances', input);
   },
   // Lean and establishment ratings (bias.ts on the server).
   biasMap: () => get<BiasMap>('/api/bias/sources'),
@@ -287,7 +348,15 @@ export const api = {
   balanceStats: (days: BalanceDays) => get<BalanceStats>(`/api/stats/balance?days=${days}`),
   sourceDepth: (id: string) => get<SourceDepthDetail>(`/api/sources/${id}/depth`),
   topicSkips: (fresh = false) => get<TopicSkips>(`/api/stats/topic-skips${fresh ? '?fresh=1' : ''}`),
-  bulkRead: (input: BulkReadInput) => post<{ changed: number }>('/api/items/bulk-read', { ...input, device: isPhone() }),
+  /** In parts: the server takes at most 500 at a time. */
+  bulkRead: async (input: BulkReadInput) => {
+    let changed = 0;
+    for (let i = 0; i < input.ids.length; i += 500) {
+      const part = { ...input, ids: input.ids.slice(i, i + 500), device: isPhone() };
+      changed += (await post<{ changed: number }>('/api/items/bulk-read', part)).changed;
+    }
+    return { changed };
+  },
   rawUrl: (id: string) => `/api/items/${id}/raw`,
   storyBanner: (id: string) => get<StoryBanner | null>(`/api/items/${id}/story`),
   stories: () => get<StoryList>('/api/stories'),
@@ -307,12 +376,7 @@ export const api = {
 
   /** Fire-and-forget reading event; uses keepalive so it survives page unloads. */
   event: (id: string, input: ReadingEventInput) => {
-    void fetch(`/api/items/${id}/events`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-      keepalive: true,
-    }).catch(() => undefined);
+    sendQuietly(`/api/items/${id}/events`, input);
   },
 
   senders: (status: SenderStatus) => get<Sender[]>(`/api/senders?status=${status}`),
@@ -354,7 +418,7 @@ export const api = {
   uploadFile: async (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch('/api/pages/file', { method: 'POST', body: form, headers: { Accept: 'application/json' } });
+    const res = await appFetch('/api/pages/file', { method: 'POST', body: form, headers: { Accept: 'application/json' } });
     const body = (await res.json().catch(() => ({}))) as SavePageResult & { error?: string };
     if (!res.ok) throw new ApiError(body.error ?? res.statusText, res.status);
     return body;

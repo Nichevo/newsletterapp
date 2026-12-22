@@ -16,7 +16,8 @@ import type {
 import type { Hono } from 'hono';
 import { loadState } from './ai';
 import type { AppVariables, Env } from './env';
-import { newId, now } from './ids';
+import { containsSql } from './db';
+import { chunks, newId, now } from './ids';
 import { loadKeySettings } from './keysentences';
 import { limitState } from './usage';
 
@@ -478,9 +479,9 @@ export function registerRefs(app: App) {
     // Another article citing it with different numbers, either way round.
     const differing = new Set<string>();
     const citeIds = studies.results.map((r) => r.cite_id);
-    if (citeIds.length) {
-      const rows = await c.env.DB.prepare(`SELECT differs_from FROM study_cites WHERE differs_from IN (${citeIds.map(() => '?').join(',')})`)
-        .bind(...citeIds)
+    for (const part of chunks(citeIds)) {
+      const rows = await c.env.DB.prepare(`SELECT differs_from FROM study_cites WHERE differs_from IN (${part.map(() => '?').join(',')})`)
+        .bind(...part)
         .all<{ differs_from: string }>();
       for (const r of rows.results) differing.add(r.differs_from);
     }
@@ -513,9 +514,8 @@ export function registerRefs(app: App) {
     const binds: (string | number)[] = [min];
     if (differs) where.push('differs = 1');
     if (q) {
-      where.push("(title LIKE ? ESCAPE '\\' OR publisher LIKE ? ESCAPE '\\')");
-      const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      binds.push(like, like);
+      where.push(`(${containsSql('title')} OR ${containsSql('publisher')})`);
+      binds.push(q, q);
     }
     const rows = await c.env.DB.prepare(
       `SELECT * FROM studies INDEXED BY ${sort === 'cited' ? 'studies_cited' : 'studies_recent'} WHERE ${where.join(' AND ')}

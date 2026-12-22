@@ -39,6 +39,8 @@ import { registerTagList, registerTopics } from './topics';
 import { registerBacklog, unparkHeld } from './backlog';
 import { AuthError, authenticate } from './auth';
 import {
+  containsSql,
+  fileSafety,
   isOneClick,
   isSavedPages,
   toAddress,
@@ -73,7 +75,7 @@ import { registerWebSearch } from './websearch';
 import { registerReading } from './reading';
 import { applyDepthEvent, depthBySource, registerDepth } from './depth';
 import type { AppVariables, Env } from './env';
-import { newId, now, slugify } from './ids';
+import { chunks, newId, now, slugify } from './ids';
 import { categoryFromRules, quickSummary } from './quick';
 import { scoreRecentItems } from './scoring';
 import { loadSettings, normalizeSettings, saveSettings } from './settings';
@@ -97,6 +99,13 @@ function noteOwnerActive(c: { env: Env; executionCtx: { waitUntil(p: Promise<unk
   }
 }
 
+/** "Sign in again" got through Access but the app still said no: try again, or sign out fully and start over. */
+const signinProblemPage = (message: string) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:460px;margin:48px auto;padding:0 24px;color:#1d2327}a{display:block;margin:12px 0;color:#0b6b66;font-weight:600}</style></head>
+<body><h1>That didn't work</h1><p>${message.replace(/[&<>]/g, (ch) => `&#${ch.charCodeAt(0)};`)}</p>
+<a href="/">Try again</a><a href="/cdn-cgi/access/logout">Sign out and start again</a></body></html>`;
+
 app.use('/api/*', async (c, next) => {
   try {
     const who = await authenticate(c.req.raw, c.env);
@@ -108,7 +117,11 @@ app.use('/api/*', async (c, next) => {
     // You're using the app: the PC checks for highlight questions every few seconds for a while.
     if (who.kind === 'user') noteOwnerActive(c);
   } catch (err) {
-    if (err instanceof AuthError) return c.json({ error: err.message }, err.status);
+    if (err instanceof AuthError) {
+      // Opened as a page ("Sign in again"): a page with a way out, not raw JSON.
+      if (c.req.path === '/api/signin') return c.html(signinProblemPage(err.message), err.status);
+      return c.json({ error: err.message, code: err.code }, err.status);
+    }
     throw err;
   }
   await next();
@@ -364,10 +377,15 @@ app.get('/api/items', async (c) => {
   if (c.req.query('keys') === '1') {
     const done = page.filter((r) => r.ks_status === 'done').map((r) => r.id);
     if (done.length && (await loadKeySettings(c.env)).enabled) {
-      const ks = await c.env.DB.prepare(`SELECT item_id, marks FROM key_sentences WHERE item_id IN (${done.map(() => '?').join(',')})`)
-        .bind(...done)
-        .all<{ item_id: string; marks: string }>();
-      const byId = new Map(ks.results.map((r) => [r.item_id, r.marks]));
+      // In parts: the trial views ask for 150 rows at once.
+      const parts = await Promise.all(
+        chunks(done).map((ids) =>
+          c.env.DB.prepare(`SELECT item_id, marks FROM key_sentences WHERE item_id IN (${ids.map(() => '?').join(',')})`)
+            .bind(...ids)
+            .all<{ item_id: string; marks: string }>(),
+        ),
+      );
+      const byId = new Map(parts.flatMap((p) => p.results).map((r) => [r.item_id, r.marks]));
       for (const s of summaries) {
         const raw = byId.get(s.id);
         if (!raw) continue;
@@ -438,9 +456,9 @@ async function keySearchExtras(env: Env, match: string, words: string[], ids: st
       : null,
     first && words.length
       ? env.DB.prepare(
-          `SELECT * FROM studies WHERE cites > 0 AND ${words.map(() => "(title LIKE ? ESCAPE '\\' OR publisher LIKE ? ESCAPE '\\')").join(' AND ')} ORDER BY cites DESC, last_seen DESC LIMIT 5`,
+          `SELECT * FROM studies WHERE cites > 0 AND ${words.map(() => `(${containsSql('title')} OR ${containsSql('publisher')})`).join(' AND ')} ORDER BY cites DESC, last_seen DESC LIMIT 5`,
         )
-          .bind(...words.flatMap((w) => [`%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`, `%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`]))
+          .bind(...words.flatMap((w) => [w, w]))
           .all<{ id: string; title: string; publisher: string | null; year: number | null; url: string | null; doi: string | null; cites: number; differs: number; last_seen: number }>()
       : null,
     first
@@ -689,7 +707,11 @@ app.get('/api/items/:id/picture', async (c) => {
   const obj = /^[\w-]{1,64}$/.test(id) ? await c.env.RAW.get(`items/${id}/picture`) : null;
   if (!obj) return c.json({ error: 'not found' }, 404);
   return new Response(obj.body, {
-    headers: { 'Content-Type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' },
+    headers: {
+      'Content-Type': obj.httpMetadata?.contentType ?? 'image/jpeg',
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      ...fileSafety(obj.httpMetadata?.contentType ?? 'image/jpeg'),
+    },
   });
 });
 

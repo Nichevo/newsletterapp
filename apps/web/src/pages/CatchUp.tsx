@@ -180,12 +180,18 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   async function undo(t: Toast) {
     if (!cu) return;
     setToast(null);
+    try {
+      if (t.done) await api.catchUpUndone(cu.id);
+      else await api.catchUpUnclear(cu.id, t.ids);
+    } catch (err) {
+      // They are still cleared, so don't show them as back.
+      setError(err instanceof Error ? err.message : 'Could not undo');
+      return;
+    }
     if (t.done) {
-      await api.catchUpUndone(cu.id).catch(() => undefined);
       setCu((c) => (c ? { ...c, doneAt: null } : c));
       return;
     }
-    await api.catchUpUnclear(cu.id, t.ids).catch(() => undefined);
     setGone((g) => new Set([...g].filter((id) => !t.ids.includes(id))));
     setCu((c) => (c ? { ...c, doneAt: null } : c));
   }

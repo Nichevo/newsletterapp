@@ -49,7 +49,7 @@ import {
 } from '@newsletterapp/shared';
 import { Buffer } from 'node:buffer';
 import type { Hono } from 'hono';
-import { isSavedPages, sourcePostFilter, toSource, type SourceRow } from './db';
+import { fileSafety, isSavedPages, sourcePostFilter, toSource, type SourceRow } from './db';
 import type { AppVariables, Env } from './env';
 import { htmlToText, junkImage, leadImage, snippetOf } from './html';
 import { newId, now } from './ids';
@@ -402,6 +402,12 @@ export async function storeEntries(env: Env, source: SourceRow, entries: FeedEnt
 
 // ---------- Checking one source ----------
 
+/**
+ * Whether "only if it changed" may be asked of a feed. Not for one whose posts wait a few
+ * hours first: a post held back as too new would only be picked up once the feed changed again.
+ */
+const canSkipUnchanged = (s: Pick<SourceRow, 'last_ok_at' | 'wait_hours'>) => Boolean(s.last_ok_at) && !((s.wait_hours ?? 0) > 0);
+
 async function recordOk(env: Env, source: SourceRow, f: { etag?: string | null; lastModified?: string | null; url?: string | null }, added = 0) {
   const t = now();
   // An http:// address that only redirects to the same one over https: keep the https one,
@@ -480,7 +486,7 @@ async function recordFailure(env: Env, source: SourceRow, error: string, blocked
 export async function checkCloudFeed(env: Env, source: SourceRow): Promise<number> {
   const url = source.feed_url ?? source.url;
   if (!url) return 0;
-  const f = await fetchText(url, source.last_ok_at ? { etag: source.etag, lastModified: source.last_modified } : undefined);
+  const f = await fetchText(url, canSkipUnchanged(source) ? { etag: source.etag, lastModified: source.last_modified } : undefined);
   if (!f.ok) {
     await recordFailure(env, source, f.error ?? 'Fetch failed', f.blocked);
     return 0;
@@ -1323,7 +1329,11 @@ export function registerFeeds(app: App) {
     const obj = /^[\w-]{1,64}$/.test(id) && /^\d{1,3}$/.test(n) ? await c.env.RAW.get(`items/${id}/images/${n}`) : null;
     if (!obj) return c.json({ error: 'not found' }, 404);
     return new Response(obj.body, {
-      headers: { 'Content-Type': obj.httpMetadata?.contentType ?? 'image/png', 'Cache-Control': 'private, max-age=31536000, immutable' },
+      headers: {
+        'Content-Type': obj.httpMetadata?.contentType ?? 'image/png',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        ...fileSafety(obj.httpMetadata?.contentType ?? 'image/png'),
+      },
     });
   });
 
@@ -1349,13 +1359,14 @@ export function registerFeeds(app: App) {
     const obj = row?.file_key ? await c.env.RAW.get(row.file_key) : null;
     if (!row || !obj) return c.json({ error: 'not found' }, 404);
     const name = (row.web_url ? fileNameFromUrl(row.web_url) : row.subject).replace(/["\\\r\n]/g, '').slice(0, 150) || 'file';
+    const type = obj.httpMetadata?.contentType ?? row.file_type ?? 'application/octet-stream';
     return new Response(obj.body, {
       headers: {
-        'Content-Type': obj.httpMetadata?.contentType ?? row.file_type ?? 'application/octet-stream',
+        'Content-Type': type,
         // Opens in the browser's own viewer (PDFs, pictures) rather than downloading straight away.
         'Content-Disposition': `inline; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
         'Cache-Control': 'private, max-age=31536000, immutable',
-        'X-Content-Type-Options': 'nosniff',
+        ...fileSafety(type),
       },
     });
   });
@@ -1424,8 +1435,8 @@ export function registerFeeds(app: App) {
         itemId: j.item_id,
         render: s?.render === 1,
         linkHint: s?.link_hint ?? null,
-        etag: j.kind === 'feed' && s?.last_ok_at ? s.etag : null,
-        lastModified: j.kind === 'feed' && s?.last_ok_at ? s.last_modified : null,
+        etag: j.kind === 'feed' && s && canSkipUnchanged(s) ? s.etag : null,
+        lastModified: j.kind === 'feed' && s && canSkipUnchanged(s) ? s.last_modified : null,
         knownKeys: known.results.map((r) => r.key),
         firstRun: s ? s.last_ok_at === null : false,
         startCount: s && s.last_ok_at === null ? (s.start_count ?? null) : null,

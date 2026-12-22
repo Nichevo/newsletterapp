@@ -3,6 +3,7 @@ import { DepthBar, DepthLegend, VerdictPill } from '../components/DepthBar';
 import { Fragment, useEffect, useState } from 'react';
 import { Help } from '../components/Help';
 import { Link, useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { dayTick, RangeSwitch, shortDate } from '../components/BarChart';
 import { HighlightReadingStats } from '../components/HighlightStats';
@@ -39,7 +40,7 @@ export function ReadingStatsPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>Statistics</h1>

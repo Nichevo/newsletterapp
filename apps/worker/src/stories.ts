@@ -19,7 +19,7 @@ import type { Hono } from 'hono';
 import { loadState, readJson, writeJson } from './ai';
 import { NEAR_SHOW, parseList, storyTitle } from './db';
 import type { AppVariables, Env } from './env';
-import { newId, now } from './ids';
+import { chunks, newId, now } from './ids';
 import { loadSettings } from './settings';
 import { limitState } from './usage';
 
@@ -1006,12 +1006,12 @@ export function registerStories(app: App) {
     const r = ((recent?.results ?? []) as StoryRow[]).filter((x) => !x.followed_at);
     const ids = [...new Set([...f, ...r].map((x) => x.id))];
     const unread = new Map<string, number>();
-    if (ids.length) {
+    for (const part of chunks(ids)) {
       const rows = await c.env.DB.prepare(
         `SELECT story_id, SUM(read_at IS NULL) AS n FROM items INDEXED BY items_story
-         WHERE story_id IS NOT NULL AND story_id IN (${ids.map(() => '?').join(', ')}) AND status = 'inbox' GROUP BY story_id`,
+         WHERE story_id IS NOT NULL AND story_id IN (${part.map(() => '?').join(', ')}) AND status = 'inbox' GROUP BY story_id`,
       )
-        .bind(...ids)
+        .bind(...part)
         .all<{ story_id: string; n: number }>();
       for (const x of rows.results) unread.set(x.story_id, x.n ?? 0);
     }

@@ -1,6 +1,7 @@
 import type { AskOutput, AskPreset, LookupMode } from '@newsletterapp/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { goBack } from '../back';
 import { api } from '../api';
 import { IconBack, IconChevron } from '../icons';
 
@@ -52,7 +53,7 @@ export function HighlightPromptsPage() {
     <div className="page">
       <header className="topbar">
         <div className="topbar__titles" style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <button className="iconbtn" aria-label="Back" onClick={() => navigate(-1)}>
+          <button className="iconbtn" aria-label="Back" onClick={() => goBack(navigate)}>
             <IconBack />
           </button>
           <h1>Highlight prompts</h1>

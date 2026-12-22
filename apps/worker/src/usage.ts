@@ -9,7 +9,7 @@ import {
 import type { Hono } from 'hono';
 import { readJson, writeJson } from './ai';
 import type { AppVariables, Env } from './env';
-import { now } from './ids';
+import { chunks, now } from './ids';
 import { loadSettings } from './settings';
 
 // Local AI usage: caps on how long the PC spends summarising (per rolling
@@ -113,17 +113,22 @@ interface RunRow {
   seconds: number;
 }
 
-const RUNS_SINCE = `SELECT at, seconds, watts FROM ai_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
-  UNION ALL
-  SELECT at, seconds, watts FROM trial_results WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
-  UNION ALL
-  SELECT done_at AS at, seconds, watts FROM asks WHERE done_at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
-  UNION ALL
-  SELECT at, seconds, watts FROM story_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
-  UNION ALL
-  SELECT at, seconds, watts FROM ks_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}
-  UNION ALL
-  SELECT at, seconds, watts FROM bias_runs WHERE at >= ?1 AND seconds > 0 AND provider != ${HOSTED}`;
+/** Every table that records time the PC spent, with its "finished at" column. */
+const RUN_TABLES: [table: string, at: string][] = [
+  ['ai_runs', 'at'],
+  ['trial_results', 'at'],
+  ['asks', 'done_at'],
+  ['story_runs', 'at'],
+  ['ks_runs', 'at'],
+  ['bias_runs', 'at'],
+];
+// D1 allows at most 5 SELECTs joined by UNION ALL, so the tables go in groups of 3, each a subquery.
+const RUNS_SINCE = chunks(
+  RUN_TABLES.map(([table, at]) => `SELECT ${at} AS at, seconds, watts FROM ${table} WHERE ${at} >= ?1 AND seconds > 0 AND provider != ${HOSTED}`),
+  3,
+)
+  .map((part) => `SELECT at, seconds, watts FROM (${part.join(' UNION ALL ')})`)
+  .join(' UNION ALL ');
 
 export interface LimitState {
   hourSeconds: number;
