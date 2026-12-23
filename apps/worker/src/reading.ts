@@ -119,7 +119,7 @@ export function registerReading(app: App) {
                SUM(CASE WHEN type = 'read_time' THEN value END) AS seconds
         FROM events GROUP BY item_id
       ) ev ON ev.item_id = items.id`;
-    const [sourceRows, categoryRows, viaRows, backlogRow] = await Promise.all([
+    const [sourceRows, categoryRows, viaRows, backlogRow, expiredRow] = await Promise.all([
       db
         .prepare(
           `SELECT sources.id, sources.name, sources.kind, COUNT(items.id) AS issues,
@@ -167,6 +167,10 @@ export function registerReading(app: App) {
         )
         .bind(todayFrom, weekFrom)
         .first<{ today: number | null; week: number | null; older: number | null }>(),
+      db
+        .prepare("SELECT COUNT(*) AS n FROM item_expiry INDEXED BY item_expiry_gone WHERE gone_at IS NOT NULL AND gone_at >= ? AND outcome = 'expired'")
+        .bind(tableFrom)
+        .first<{ n: number }>(),
     ]);
 
     const sources: ReadingSourceRow[] = sourceRows.results
@@ -215,7 +219,7 @@ export function registerReading(app: App) {
         finished: r.finished ?? 0,
         interesting: r.interesting ?? 0,
       })),
-      how: { via, device },
+      how: { via, device, expired: expiredRow?.n ?? 0 },
       backlog: { today: backlogRow?.today ?? 0, week: backlogRow?.week ?? 0, older: backlogRow?.older ?? 0 },
     };
     return c.json(out);

@@ -156,6 +156,7 @@ export function SettingsPage({
 
       <ReadingSection />
       {settings && <BringBackSection settings={settings} onSave={save} />}
+      {settings && <ExpiringNewsSection settings={settings} />}
       {settings && <RankingSection settings={settings} onSave={save} />}
       {settings && <StoriesSection settings={settings} onSave={save} />}
       {settings && <ReviewsSection settings={settings} onSave={save} />}
@@ -546,6 +547,30 @@ function BringBackSection({ settings, onSave }: { settings: AppSettings; onSave:
           title in the reader) to pick another time for that one article, such as the end of the year. Changing these only affects
           articles you save or star from now on. (w = weeks, m = months, y = year)
         </span>
+      </section>
+    </div>
+  );
+}
+
+/** Expiring news has a page of its own: this is the way in. */
+function ExpiringNewsSection({ settings }: { settings: AppSettings }) {
+  const { mode, days } = settings.expiry;
+  const after = days === 3 ? '3 days' : days === 14 ? '2 weeks' : 'a week';
+  return (
+    <div className="section">
+      <span className="label">Expiring news</span>
+      <section className="card card--list">
+        <MenuRow
+          to="/settings/expiry"
+          title={mode === 'on' ? `On, after ${after}` : mode === 'practice' ? 'Practice run' : 'Off'}
+          sub={
+            mode === 'on'
+              ? 'Unread news moves to Expired by itself. Information, and anything you’ve shown you want, stays.'
+              : mode === 'practice'
+                ? 'Notes which unread news would have left the inbox, and how many of those you wanted after all. Nothing leaves yet.'
+                : 'Everything stays in the inbox until you deal with it.'
+          }
+        />
       </section>
     </div>
   );

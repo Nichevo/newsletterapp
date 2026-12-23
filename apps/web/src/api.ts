@@ -108,6 +108,10 @@ import type {
   ItemSummary,
   BackAgainEntry,
   BringBack,
+  ExpiredList,
+  ExpiringTonight,
+  ExpiryAction,
+  ExpiryOverview,
   ItemView,
   Me,
   ReadingEventInput,
@@ -318,6 +322,14 @@ export const api = {
     post<{ bringBack: BringBack }>(`/api/back-again/${id}/${action}`, dueAt === undefined ? undefined : { dueAt }),
   /** Undo of Done or Again later: the date and gap it had before. */
   backAgainUndo: (id: string, was: { dueAt: number; setAt: number }) => post<{ bringBack: BringBack }>(`/api/back-again/${id}/undo`, was),
+  /** The choices on an article's Expires tag; `offer` when it's time to suggest never expiring its source. */
+  expiryAction: (id: string, action: ExpiryAction) =>
+    post<{ item: ItemSummary | null; offer: { sourceId: string; name: string; count: number } | null }>(`/api/items/${id}/expiry`, { action }),
+  expiringTonight: () => get<ExpiringTonight>('/api/expiry/tonight'),
+  expiredList: (what: 'expired' | 'misses', offset = 0) => get<ExpiredList>(`/api/expiry/list?what=${what}&offset=${offset}`),
+  expiryOverview: () => get<ExpiryOverview>('/api/expiry'),
+  expiryLetGo: () => post<{ expired: number }>('/api/expiry/let-go'),
+  expiryLabelOld: () => post<{ queued: number }>('/api/expiry/label-old'),
   setAdvert: (id: string, advert: boolean) => post<{ ok: boolean }>(`/api/items/${id}/advert`, { advert }),
   /** The hidden end of the article wasn't an ad (true), or was after all (false). */
   setAdTailWrong: (id: string, wrong: boolean) => post<{ ok: boolean }>(`/api/items/${id}/ad-tail`, { wrong }),

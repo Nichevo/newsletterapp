@@ -1,7 +1,8 @@
 import { adoptSwipeDistances } from './prefs';
 import { NO_PROBLEMS, NO_SECURITY, NO_STATUS, type Counts, type Me } from '@newsletterapp/shared';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
+import { placeOf, setOpenedFrom } from './openedFrom';
 import { ApiError, SIGNIN_NEEDED, api, rememberMe, rememberedMe, signInAgain } from './api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TabBar } from './components/TabBar';
@@ -16,6 +17,8 @@ import { PcSitesPage } from './pages/PcSites';
 import { PcFetchStatsPage } from './pages/PcFetchStats';
 import { ReviewPage } from './pages/Review';
 import { CatchUpRoute, CatchUpThemePage } from './pages/CatchUp';
+import { ExpiredPage } from './pages/Expired';
+import { ExpirySettingsPage } from './pages/ExpirySettings';
 import { InboxPage } from './pages/Inbox';
 import { ReaderPage } from './pages/Reader';
 import { KeySentencesPage } from './pages/KeySentences';
@@ -56,6 +59,19 @@ export default function App() {
   const [authError, setAuthError] = useState<ApiError | null>(null);
   const [counts, setCounts] = useState<Counts>({ inbox: 0, unread: 0, saved: 0, interesting: 0, pendingSenders: 0, status: NO_STATUS, security: NO_SECURITY, problems: NO_PROBLEMS });
   const location = useLocation();
+  // Where the next article is opened from. The inbox lists say so themselves, with their sort.
+  const navType = useNavigationType();
+  const lastPath = useRef(location.pathname);
+  useEffect(() => {
+    const path = location.pathname;
+    const was = lastPath.current;
+    lastPath.current = path;
+    if (path.startsWith('/item/')) {
+      // A link in one article to another; Previous and Next replace the address, so they keep the list's place.
+      if (was.startsWith('/item/') && was !== path && navType === 'PUSH') setOpenedFrom('article');
+    } else if (!['/', '/saved', '/saved/interesting'].includes(path)) setOpenedFrom(placeOf(path));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
   // Cloudflare Access sign-in ran out on this device: every call fails until it signs in again.
   const [signinNeeded, setSigninNeeded] = useState(false);
   useEffect(() => {
@@ -215,6 +231,8 @@ export default function App() {
           <Route path="/follow" element={<FollowListPage />} />
           <Route path="/follow/:id" element={<FollowLookupPage />} />
           <Route path="/settings/sources/suggested/learnt" element={<SuggestedLearntPage />} />
+          <Route path="/settings/expiry" element={<ExpirySettingsPage onChanged={refreshCounts} />} />
+          <Route path="/expired" element={<ExpiredPage onChanged={refreshCounts} />} />
           <Route path="/settings/export" element={<ExportPage />} />
           <Route path="/stats" element={<ReadingStatsPage />} />
           <Route path="/stats/reading" element={<ReadingStatsPage />} />

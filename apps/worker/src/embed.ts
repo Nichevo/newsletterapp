@@ -3,6 +3,7 @@ import type { EmbedJob, EmbedResult, HelperHeartbeat, LikelyState } from '@newsl
 import { readJson, writeJson } from './ai';
 import { parseList } from './db';
 import { levelSql } from './depth';
+import { pickStatements, unpickStatements } from './picks';
 import type { AppVariables, Env } from './env';
 import { now } from './ids';
 import { assignStories } from './stories';
@@ -226,6 +227,9 @@ export function registerEmbed(app: App) {
           : c.env.DB.prepare('UPDATE items SET likely = -1 WHERE id = ? AND likely IS NOT 1').bind(id),
       ),
       ...unset.map((id) => c.env.DB.prepare('UPDATE items SET likely = NULL WHERE id = ?1 AND likely = ?2').bind(id, flag)),
+      // The lasting record of both (picks.ts).
+      ...pickStatements(c.env, flag === 1 ? 'likely' : 'unlikely', set.map((id) => ({ id }))),
+      ...unpickStatements(c.env, flag === 1 ? 'likely' : 'unlikely', unset),
     ];
     for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
     return c.json({ ok: true });

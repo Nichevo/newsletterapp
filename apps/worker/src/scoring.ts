@@ -1,7 +1,6 @@
-import { readJson, writeJson } from './ai';
 import { loadSettings } from './settings';
-import { depthTotal, depthValue, type TopLean } from '@newsletterapp/shared';
-import { depthBySource } from './depth';
+import type { TopLean } from '@newsletterapp/shared';
+import { sourceHabits } from './habits';
 import type { Env } from './env';
 import { now } from './ids';
 
@@ -12,7 +11,6 @@ import { now } from './ids';
 
 const DAY = 86_400_000;
 const LOOKBACK_DAYS = 7; // items this old or newer get rescored
-const AFFINITY_DAYS = 90; // reading history that counts towards a source's affinity
 
 interface ScoreRow {
   id: string;
@@ -27,21 +25,6 @@ interface ScoreRow {
   interesting_at: number | null;
   ai_status: string | null;
   likely?: number | null;
-}
-
-/**
- * How much you have engaged with each source lately: 0 (always skip it) to 1 (keep or
- * read nearly everything). Its value from how far you went with each item (see
- * depth.ts), so a swipe without looking no longer counts as reading it.
- */
-async function sourceAffinity(env: Env, since: number): Promise<Map<string, number>> {
-  const rows = await depthBySource(env, since);
-  const out = new Map<string, number>();
-  for (const [id, r] of rows) {
-    if (depthTotal(r.depth) < 2) continue; // too new to judge; stays at the neutral default
-    out.set(id, Math.max(0, Math.min(1, (depthValue(r.depth) ?? 0) / 100)));
-  }
-  return out;
 }
 
 function parseCount(json: string | null): number {
@@ -87,22 +70,10 @@ export function scoreFor(row: ScoreRow, affinity: number | undefined, at: number
   return Math.max(0, Math.min(100, score));
 }
 
-/**
- * Source affinity looks back 90 days, so it barely moves within a day: work it out
- * once a day and keep it, rather than reading 90 days of items and events every hour.
- */
-async function cachedAffinity(env: Env, at: number): Promise<Map<string, number>> {
-  const saved = await readJson<{ at: number; affinity: Record<string, number> }>(env, 'source_affinity_v2');
-  if (saved && at - saved.at < DAY) return new Map(Object.entries(saved.affinity));
-  const fresh = await sourceAffinity(env, at - AFFINITY_DAYS * DAY);
-  await writeJson(env, 'source_affinity_v2', { at, affinity: Object.fromEntries(fresh) });
-  return fresh;
-}
-
 /** Rescores items from the last week. Cheap: one grouped query plus one small update per item. */
 export async function scoreRecentItems(env: Env): Promise<number> {
   const at = now();
-  const [affinity, settings] = await Promise.all([cachedAffinity(env, at), loadSettings(env)]);
+  const [habits, settings] = await Promise.all([sourceHabits(env, at), loadSettings(env)]);
   const rows = await env.DB.prepare(
     `SELECT id, source_id, received_at, why_it_matters, key_points, thin_content, sponsored, word_count, saved_at, interesting_at, ai_status, likely
      FROM items WHERE received_at >= ? AND status IN ('inbox', 'archived')`,
@@ -111,7 +82,7 @@ export async function scoreRecentItems(env: Env): Promise<number> {
     .all<ScoreRow>();
 
   const updates = rows.results.map((row) => {
-    const score = scoreFor(row, row.source_id ? affinity.get(row.source_id) : undefined, at, settings.tuning.topLean);
+    const score = scoreFor(row, row.source_id ? (habits.get(row.source_id)?.affinity ?? undefined) : undefined, at, settings.tuning.topLean);
     return env.DB.prepare('UPDATE items SET score = ?1 WHERE id = ?2 AND COALESCE(score, -1) != ?1').bind(score, row.id);
   });
   for (let i = 0; i < updates.length; i += 50) await env.DB.batch(updates.slice(i, i + 50));

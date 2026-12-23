@@ -1,4 +1,4 @@
-import type { AiOutput } from '@newsletterapp/shared';
+import { NEWS_KINDS, type AiOutput } from '@newsletterapp/shared';
 
 // Turning newsletter HTML into plain text for the model, and pulling the JSON
 // answer out of what the model says.
@@ -114,6 +114,8 @@ export function parseOutput(reply: string): AiOutput {
     // Adverts (the app adds the rules for these to the prompt).
     ...(parsed.advert === true ? { advert: true } : {}),
     ...(typeof parsed.ad_starts_at === 'string' && parsed.ad_starts_at.trim() ? { ad_starts_at: parsed.ad_starts_at } : {}),
+    // News or information, so unread news can expire (the app checks it).
+    ...(typeof parsed.news_or_information === 'string' ? { news_or_information: parsed.news_or_information } : {}),
     // Lean and establishment hint (the app adds its rules to the prompt and checks it).
     ...(parsed.bias && typeof parsed.bias === 'object' ? { bias: parsed.bias } : {}),
   };
@@ -139,22 +141,29 @@ export const OUTPUT_SCHEMA = {
   required: ['summary', 'key_points', 'why_it_matters', 'category', 'topics', 'thin_content', 'advert', 'ad_starts_at'],
 };
 
-/** The summary schema plus the lean and establishment hint, for jobs that ask for it. */
-export const OUTPUT_SCHEMA_WITH_BIAS = {
-  ...OUTPUT_SCHEMA,
+const BIAS_SCHEMA = {
+  type: 'object',
   properties: {
-    ...OUTPUT_SCHEMA.properties,
-    bias: {
-      type: 'object',
-      properties: {
-        political: { type: 'boolean' },
-        lean: { type: 'number' },
-        establishment: { type: 'number' },
-        why: { type: 'string' },
-        loaded: { type: 'array', items: { type: 'string' } },
-      },
-      required: ['political', 'lean', 'establishment', 'why', 'loaded'],
-    },
+    political: { type: 'boolean' },
+    lean: { type: 'number' },
+    establishment: { type: 'number' },
+    why: { type: 'string' },
+    loaded: { type: 'array', items: { type: 'string' } },
   },
-  required: [...OUTPUT_SCHEMA.required, 'bias'],
+  required: ['political', 'lean', 'establishment', 'why', 'loaded'],
 };
+const NEWS_SCHEMA = { type: 'string', enum: [...NEWS_KINDS] };
+
+/** The summary schema plus whatever else this job's prompt asks for, so the model is held to those fields too. */
+export function outputSchemaFor(job: { bias?: boolean; newsLabel?: boolean }): object {
+  if (!job.bias && !job.newsLabel) return OUTPUT_SCHEMA;
+  return {
+    ...OUTPUT_SCHEMA,
+    properties: {
+      ...OUTPUT_SCHEMA.properties,
+      ...(job.newsLabel ? { news_or_information: NEWS_SCHEMA } : {}),
+      ...(job.bias ? { bias: BIAS_SCHEMA } : {}),
+    },
+    required: [...OUTPUT_SCHEMA.required, ...(job.newsLabel ? ['news_or_information'] : []), ...(job.bias ? ['bias'] : [])],
+  };
+}

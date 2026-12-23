@@ -137,6 +137,14 @@ export const HELP = {
     'Light takes only the top layer: Probably skip (adverts, Probably not for you, sources you often mark Not interested) and sources you nearly always skip. Normal takes everything except the likely reads. Deep also takes sources you read in full now and then (sources you usually read in full stay out on every setting).',
     'This sets where the dial starts; you can turn it on the catch-up itself any morning.',
   ]),
+  expiryDays: h('How long news waits', [
+    'Counted from the night after the article came in. News leaves in the small hours, never while you are reading, and always with at least a day\'s notice: an Expires tag shows on its row for the last two days.',
+    'Changing this counts from when each article came in, so a shorter wait can let more go the next night.',
+  ]),
+  expiryLabel: h('News or information', [
+    'Your PC decides this while it writes the summary, so it costs no extra PC time. News is something that will be out of date in a week or two: announcements, prices, results, who said what. Information should still be worth reading in a month: guides, analysis, research, charts, comics.',
+    'When it isn\'t sure it says so, and the article is treated as information. Articles without a summary have no label and never expire.',
+  ]),
   reviewInbox: h('Also put each review in the inbox', [
     'Adds a short article with the opening and a link to the whole review to your inbox once the PC has written it. Off: reviews only show in the Review tab.',
   ]),
@@ -252,6 +260,10 @@ export const HELP = {
   srcCatchUp: h('Morning catch-up for this source', [
     'On: its items always stay in your inbox and never go into a catch-up theme to clear, whatever the dial says. Right for comics and the sources you always read.',
     'Off: the catch-up decides from how you read the source. When you keep or read in full a couple of its items from themes, the catch-up offers to turn this on.',
+  ]),
+  srcExpiry: h('Expiring news for this source', [
+    'On: nothing from this source ever expires, news or not. The app offers this after you put back three of its articles.',
+    'Off: decided per article. Unread news can leave the inbox once it has waited its days; information, and anything you have shown you want, stays.',
   ]),
   srcKeys: h('Key sentences for this source', [
     'Auto goes by length, Always does every item, Never skips this source (right for link roundups). Wins over the category setting.',

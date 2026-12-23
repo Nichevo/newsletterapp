@@ -12,6 +12,8 @@ export * from './files';
 export * from './keysentences';
 export * from './reviews';
 export * from './catchup';
+export * from './expiry';
+export * from './picks';
 export * from './status';
 export * from './follow';
 export * from './doubles';
@@ -21,6 +23,7 @@ export * from './bias';
 import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from './reviews';
 import type { StatusSummary } from './status';
 import type { SourceCatchUp } from './catchup';
+import { DEFAULT_EXPIRY, type ExpiryInfo, type ExpirySettings } from './expiry';
 import type { HelperLogEvent, ProblemsSummary } from './problems';
 import type { SecuritySummary } from './security';
 
@@ -159,6 +162,11 @@ export interface ItemSummary {
    * single item and on the Saved and Interesting lists; null when no date is set.
    */
   bringBack?: BringBack | null;
+  /**
+   * News label and when it expires: on a single item, and on inbox rows only during
+   * the last two days. Missing when the PC hasn't labelled it or there's nothing to say.
+   */
+  expiry?: ExpiryInfo | null;
 }
 
 /** A saved or starred article's date to come back (Settings > Reading > Bring back later). */
@@ -589,6 +597,8 @@ export interface Source {
   showPicture: boolean;
   /** Morning catch-up: 'keep' = its articles always stay in the inbox; 'no' = you turned down that suggestion. */
   catchUp: SourceCatchUp;
+  /** Its news never expires, whatever the PC says (Settings > Reading > Expiring news). */
+  neverExpires: boolean;
   /** Each check's new posts arrive as one item with all of them inside (feeds that post in bursts). */
   /** Reddit, YouTube or GitHub when the feed is from there. */
   platform: Platform | null;
@@ -709,6 +719,8 @@ export interface ReadingEventInput {
   device?: 'phone' | 'desktop';
   /** link_click: the link that was tapped (its site counts towards feed suggestions). */
   url?: string;
+  /** open: where it was opened from (see OPEN_PLACE_RE), so each sort and pick can be judged later. */
+  place?: string;
 }
 
 /** The numbers the inbox and tab bar show, read in one go. */
@@ -815,6 +827,8 @@ export interface AppSettings {
   swipe?: SwipeDistances | null;
   /** How long until saved and starred articles come back up (the inbox's Back again strip). */
   bringBack: BringBackSettings;
+  /** Unread news leaving the inbox by itself (practice run first). */
+  expiry: ExpirySettings;
 }
 
 /** How far (px) a pull goes before a swipe counts, and before it becomes the long swipe. */
@@ -891,6 +905,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   myTagMeanings: {},
   swipe: null,
   bringBack: DEFAULT_BRING_BACK,
+  expiry: DEFAULT_EXPIRY,
 };
 
 // ---------- Lead stories (Top of the week; the old daily digest) ----------
@@ -942,6 +957,7 @@ export interface SourceUpdate {
   linkHint?: string | null;
   showPicture?: boolean;
   catchUp?: SourceCatchUp;
+  neverExpires?: boolean;
   bundle?: boolean;
   waitHours?: number;
   followLink?: boolean;
@@ -1109,6 +1125,8 @@ export interface AiOutput {
   advert?: boolean;
   /** The first words of an ad tacked onto the end of a real article, as they appear in the text; "" when none. */
   ad_starts_at?: string;
+  /** News or information: whether unread, it can expire (expiry.ts). */
+  news_or_information?: string;
   /** The article's lean and establishment hint, when the app asked for one (bias.ts). */
   bias?: import('./bias').AiBiasOutput;
 }
@@ -1226,7 +1244,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.20.2';
+export const HELPER_VERSION = '0.21.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {
@@ -1322,6 +1340,8 @@ export interface HelperJob {
   search?: boolean;
   /** The prompt asks for the lean and establishment hint too (helpers from 0.18.0 hold the model to it). */
   bias?: boolean;
+  /** The prompt asks whether it is news or information too (helpers from 0.21.0 hold the model to it). */
+  newsLabel?: boolean;
 }
 
 export interface HelperResult {
@@ -1425,7 +1445,7 @@ export interface ReadingStats {
   daily: { day: string; at: number; received: number; read: number }[];
   sources: ReadingSourceRow[];
   categories: { category: string; issues: number; read: number; opened: number; finished: number; interesting: number }[];
-  how: { via: Record<ReadVia, number>; device: Record<ReadDevice, number> };
+  how: { via: Record<ReadVia, number>; device: Record<ReadDevice, number>; /** Unread news that expired over the chosen days. */ expired: number };
   /** Unread items still in the inbox, by age. */
   backlog: { today: number; week: number; older: number };
 }

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useDensity, useViewOptions } from './DensityToggle';
 import { TagChip } from './TagChip';
+import { ExpiresChip, type ExpiryDone } from './Expiry';
 import { BiasDots } from './Bias';
 import { useBiasMap } from '../bias';
 import { blindSpot } from '@newsletterapp/shared';
@@ -41,10 +42,13 @@ export function ItemRow({
   group,
   nested = false,
   below,
+  onExpiry,
 }: {
   item: ItemSummary;
   /** Extra controls under the preview (e.g. the Bring back date on Saved rows); taps on them don't open or swipe the row. */
   below?: ReactNode;
+  /** After a choice on its Expires tag; without it the tag only says when. */
+  onExpiry?: (d: ExpiryDone) => void;
   left: SwipeAction;
   right: SwipeAction;
   group?: RowGroup;
@@ -210,6 +214,7 @@ export function ItemRow({
           </span>
         </div>
         <span className="row__title">{item.subject}</span>
+        <ExpiresChip item={item} onDone={onExpiry} />
         {item.story?.followed && !item.readAt && (
           <span className="row__follow" title={item.story.title}>
             Update to a story you follow · {item.story.title}

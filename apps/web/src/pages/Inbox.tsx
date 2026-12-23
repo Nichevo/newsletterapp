@@ -12,6 +12,8 @@ import { DensityToggle, useDensity, useViewOptions } from '../components/Density
 import { keysShown, kindDot } from '../keySentences';
 import { FilterBar, type Filters } from '../components/FilterBar';
 import { ItemRow, type RowGroup, type SwipeAction } from '../components/ItemRow';
+import { ExpiringStrip, type ExpiryDone } from '../components/Expiry';
+import { inboxPlace, setOpenedFrom } from '../openedFrom';
 import { BackAgainStrip, BringBackLine, BringBackSheet, savedToastText } from '../components/BringBack';
 import { getSwipeReadSide, setViewOptions } from '../prefs';
 import { todayLabel } from '../format';
@@ -234,6 +236,9 @@ export function InboxPage({
   useEffect(() => {
     rememberList(items.map((i) => i.id));
   }, [items]);
+  useEffect(() => {
+    setOpenedFrom(trial === 'list' ? inboxPlace(filters.view, filters.sort) : `trial-${trial}`);
+  }, [filters.view, filters.sort, trial]);
 
   function patch(updated: ItemSummary) {
     setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
@@ -273,6 +278,31 @@ export function InboxPage({
       patch(item);
       showToast('Could not mark it not interested');
     }
+  }
+
+  /** After a choice on an Expires tag: the row says so (or goes, when let go), with Undo. */
+  function expiryDone(d: ExpiryDone) {
+    const at = Math.max(0, items.findIndex((i) => i.id === d.item.id));
+    if (d.item.status === 'inbox') patch(d.item);
+    else remove(d.item.id);
+    onChanged();
+    showToast(
+      d.text,
+      d.undo
+        ? () => {
+            setToast(null);
+            api
+              .expiryAction(d.item.id, 'undo')
+              .then((r) => {
+                const item = r.item;
+                // Let go and undone: back where it was in the list.
+                if (item) setItems((prev) => [...prev.slice(0, at).filter((i) => i.id !== item.id), item, ...prev.slice(at).filter((i) => i.id !== item.id)]);
+                onChanged();
+              })
+              .catch(() => showToast('Could not undo'));
+          }
+        : undefined,
+    );
   }
 
   async function markUnread(item: ItemSummary) {
@@ -624,6 +654,7 @@ export function InboxPage({
       {error && <div className="error">{error}</div>}
 
       {mode === 'inbox' && <BackAgainStrip />}
+      {mode === 'inbox' && <ExpiringStrip />}
 
       {trial !== 'list' && items.length > 0 && <TrialViews view={trial} items={items} actions={trialActions} />}
 
@@ -635,6 +666,7 @@ export function InboxPage({
               item={i}
               nested={nested}
               group={group}
+              onExpiry={expiryDone}
               left={readSide === 'left' ? readAction(i) : saveAction(i)}
               right={readSide === 'right' ? readAction(i) : saveAction(i)}
               below={

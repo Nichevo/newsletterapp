@@ -39,6 +39,7 @@ import { logHelperEvents } from './problems';
 import { jobsThatFit, limitState } from './usage';
 import { adverdictStatements, withAdvertRules } from './adverts';
 import { biasHeartbeat, biasStatements, cleanBias, loadBiasSettings, BIAS_RULES } from './bias';
+import { cleanNewsKind, labelStatements, newsRules, type LabelItem } from './expiry';
 import { ownTagLabels, withMyTagRules, withMyTags } from './my-tags';
 
 // The AI job queue. The PC helper checks in, claims a few items, summarises
@@ -230,6 +231,7 @@ export function cleanOutput(o: unknown, categories: string[]): AiOutput | null {
       : {}),
     ...(r.advert === true ? { advert: true } : {}),
     ...(typeof r.ad_starts_at === 'string' && r.ad_starts_at.trim() ? { ad_starts_at: r.ad_starts_at.trim().slice(0, 300) } : {}),
+    ...(cleanNewsKind(r.news_or_information) ? { news_or_information: cleanNewsKind(r.news_or_information)! } : {}),
     ...(cleanBias(r.bias) ? { bias: cleanBias(r.bias) } : {}),
   };
 }
@@ -463,6 +465,8 @@ export function registerAi(app: App) {
     let searchesLeft = allowance.summaries;
     // Lean and establishment hints come with the summary when they're on (bias.ts).
     const biasOn = await loadBiasSettings(c.env).then((b) => b.enabled && b.articleHints);
+    // News or information comes with it too, so unread news can expire (expiry.ts).
+    const news = await newsRules(c.env);
     const jobs: HelperJob[] = await Promise.all(
       rows.results.map(async (r) => {
         const prompt = pickPrompt(prompts, r.source_id, r.rules_category);
@@ -476,13 +480,14 @@ export function registerAi(app: App) {
           fromName: r.from_name,
           receivedAt: r.received_at,
           ...(await bodiesFor(c.env, r)),
-          prompt: withMyTagRules(withAdvertRules(fillPrompt(prompt.body, settings.categories, settings.interests), settings.adverts), myTags) + (biasOn ? BIAS_RULES : ''),
+          prompt: withMyTagRules(withAdvertRules(fillPrompt(prompt.body, settings.categories, settings.interests), settings.adverts), myTags) + news + (biasOn ? BIAS_RULES : ''),
           promptId: prompt.id,
           promptVersion: prompt.version,
           categories: settings.categories,
           ...(model ? { model } : {}),
           ...(search ? { search: true } : {}),
           ...(biasOn ? { bias: true } : {}),
+          newsLabel: true,
         };
       }),
     );
@@ -492,9 +497,9 @@ export function registerAi(app: App) {
   app.post('/api/helper/result', async (c) => {
     const r = (await c.req.json().catch(() => null)) as HelperResult | null;
     if (!r?.itemId || !r.model || !r.provider) return c.json({ error: 'bad result' }, 400);
-    const item = await c.env.DB.prepare('SELECT id, source_id, ai_attempts, COALESCE(ai_queued_at, created_at) AS queued_at FROM items WHERE id = ?')
+    const item = await c.env.DB.prepare('SELECT id, source_id, kind, status, received_at, created_at, read_at, ai_attempts, COALESCE(ai_queued_at, created_at) AS queued_at FROM items WHERE id = ?')
       .bind(r.itemId)
-      .first<{ id: string; source_id: string | null; ai_attempts: number; queued_at: number }>();
+      .first<LabelItem & { source_id: string | null; ai_attempts: number; queued_at: number }>();
     if (!item) return c.json({ error: 'not found' }, 404);
 
     const settings = await loadSettings(c.env);
@@ -549,6 +554,7 @@ export function registerAi(app: App) {
         ),
         ...(await adverdictStatements(c.env, item.id, output, settings.adverts)),
         ...biasStatements(c.env, item.id, item.source_id, output.bias, String(r.model)),
+        ...labelStatements(c.env, item, output, settings, t),
       );
     } else {
       stmts.push(

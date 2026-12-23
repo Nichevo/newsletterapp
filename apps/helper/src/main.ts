@@ -35,7 +35,7 @@ import {
   splitArticle,
   toMarks,
 } from './keysentences';
-import { itemText, OUTPUT_SCHEMA_WITH_BIAS, parseOutput } from './text';
+import { itemText, outputSchemaFor, parseOutput } from './text';
 import { runBias } from './bias';
 import { maxChars, updateLimits } from './limits';
 import { configureGpuPause, gpuPause, pauseForApp, summaryClaimed, summaryFinished } from './gpupause';
@@ -385,8 +385,8 @@ async function summariseQueue(config: HelperConfig) {
         model.name,
         searchText ? job.prompt + SEARCH_RULES : job.prompt,
         searchText ? `${userMessage(job, cfg)}\n\nWeb search results for the headline:\n${searchText}` : userMessage(job, cfg),
-        // With the lean and establishment hint asked for, hold the model to that too.
-        job.bias ? OUTPUT_SCHEMA_WITH_BIAS : undefined,
+        // News or information, and the lean and establishment hint, when the prompt asks for them.
+        outputSchemaFor(job),
       );
       // Background and other coverage only come from search results, and only links that were in them.
       if (!searchText) {
