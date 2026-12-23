@@ -4,10 +4,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { shortTime } from '../format';
 
-// Review > Day: the morning catch-up. What came in since your last visit,
-// without the likely reads (they stay in the inbox and show greyed here), in
-// themes the PC made, each cleared in one tap. The dial at the top changes how
-// much it takes in today; Clear all at the bottom takes the rest.
+// Review > Day: the morning catch-up. What came in since the
+// last one you finished, without the likely reads (they stay in the inbox and
+// show greyed here), in themes the PC made, each cleared in one tap. The dial
+// under the themes changes how much it takes in today; Clear all takes the rest.
 
 const KEEP_LABEL: Record<NonNullable<CatchUpItem['keep']>, string> = {
   followed: 'a story you follow',
@@ -37,6 +37,24 @@ const SKIP_LABEL: Record<NonNullable<CatchUpItem['skip']>, (n: number) => string
 const takesIn = (it: CatchUpItem, level: CatchUpLevel) => it.level !== 0 && it.level <= level;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hourText = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`;
+
+/** The articles a catch-up left in your inbox, each opening in the reader. */
+function KeptList({ items, mine }: { items: CatchUpItem[]; mine: Set<string> }) {
+  return (
+    <ul className="cu-rows cu-keptlist">
+      {items.map((i) => (
+        <li key={i.id}>
+          <Link to={`/item/${i.id}`}>{i.subject}</Link>
+          {i.line && <p>{i.line}</p>}
+          <span className="cu-rows__meta">
+            {i.sourceName ?? ''} · {shortTime(i.receivedAt)}
+            {mine.has(i.id) ? ' · kept by you' : i.keep ? ` · ${KEEP_LABEL[i.keep]}` : ''}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 interface Toast {
   text: string;
@@ -69,6 +87,7 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   const [tagNote, setTagNote] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [showKept, setShowKept] = useState(false);
   // Pulled out of their theme with Keep: Clear skips them and they stay unread in the inbox.
   const [mine, setMine] = useState<Set<string>>(new Set());
 
@@ -305,8 +324,8 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
                 <span>All unread posts in your inbox (newest 400)</span>
               </button>
               <button role="menuitem" onClick={() => void build('since')}>
-                <b>Since last visit</b>
-                <span>Only what came in since you last read something</span>
+                <b>Since last catch-up</b>
+                <span>Only what came in since the last one you finished</span>
               </button>
             </div>
           )}
@@ -382,10 +401,9 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
               </p>
             )}
             {cu && kept.length > 0 && (
-              <p>
-                <Link to="/">{plural(kept.length, 'likely read')} waiting in your inbox</Link>
-              </p>
+              <p>{plural(kept.length, 'likely read')} waiting in your inbox:</p>
             )}
+            {cu && kept.length > 0 && <KeptList items={kept} mine={mine} />}
             <p>{nextText}</p>
           </div>
           {pastList}
@@ -432,80 +450,22 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
           <div className="cu-legend">
             <span>{clearedNow} cleared</span>
             <span>{left.length} left</span>
-          </div>
-
-          <div className="cu-dial">
-            <div className="cu-dial__top">
-              <b>How much to catch</b>
-              <span>
-                {inAtLevel.length} of {cu.items.length}
-              </span>
-            </div>
-            <div className="segmented" role="radiogroup" aria-label="How much to catch">
-              {CATCH_UP_LEVELS.map((x) => (
-                <button key={x.level} role="radio" aria-checked={lv === x.level} aria-pressed={lv === x.level} onClick={() => setLevel(x.level)}>
-                  {x.label}
-                </button>
-              ))}
-            </div>
-            <span className="hint">{CATCH_UP_LEVELS.find((x) => x.level === lv)?.text}</span>
+            <button className="cu-level" onClick={() => document.getElementById('cu-dial')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+              {CATCH_UP_LEVELS.find((x) => x.level === lv)?.label} · change
+            </button>
           </div>
 
           {kept.length > 0 && (
             <div className="cu-kept">
               <b>{plural(kept.length, 'item')} kept in your inbox for reading.</b>{' '}
-              {[...keptWhy].map(([why, n]) => KEEP_COUNT[why](n)).join(', ')}. <Link to="/">See them</Link>
+              {[...keptWhy].map(([why, n]) => KEEP_COUNT[why](n)).join(', ')}.{' '}
+              <button className="cu-see" aria-expanded={showKept} onClick={() => setShowKept((v) => !v)}>
+                {showKept ? 'Hide them' : 'See them'}
+              </button>
+              {showKept && <KeptList items={kept} mine={mine} />}
             </div>
           )}
         </section>
-
-        {(cu.tagSuggestions.length > 0 || (cu.sourceSuggestions?.length ?? 0) > 0 || tagNote) && (
-          <section className="rv-sec">
-            {(cu.sourceSuggestions ?? []).map((sg) => (
-              <div key={sg.sourceId} className="cu-suggest">
-                <span>
-                  You {[sg.kept > 0 && `kept ${plural(sg.kept, 'article')}`, sg.read > 0 && `read ${plural(sg.read, 'article')} in full`].filter(Boolean).join(' and ')} from{' '}
-                  <b>{sg.name}</b> that were in themes lately. Always keep it in your inbox, out of the catch-up?
-                </span>
-                <div className="inline">
-                  <button className="btn btn--primary btn--small" onClick={() => void answerSource(sg.sourceId, sg.name, true)}>
-                    Always keep
-                  </button>
-                  <button className="btn btn--ghost btn--small" onClick={() => void answerSource(sg.sourceId, sg.name, false)}>
-                    No thanks
-                  </button>
-                </div>
-              </div>
-            ))}
-            {cu.tagSuggestions.map((sg) => {
-              const name = tagNames[sg.key] ?? sg.tag;
-              return (
-                <div key={sg.key} className="cu-suggest">
-                  <span>
-                    <b>{sg.name}</b> came up on {sg.mornings} mornings ({plural(sg.items, 'article')}). Make it a tag on all of them?
-                  </span>
-                  <input
-                    id={`cu-tag-${sg.key}`}
-                    className="input"
-                    aria-label="Tag name"
-                    value={name}
-                    maxLength={40}
-                    onChange={(e) => setTagNames((m) => ({ ...m, [sg.key]: e.target.value }))}
-                  />
-                  <div className="inline">
-                    <button className="btn btn--primary btn--small" disabled={!name.trim()} onClick={() => void answerTag(sg.key, name.trim())}>
-                      Make it a tag
-                    </button>
-                    <button className="btn btn--ghost btn--small" onClick={() => void answerTag(sg.key, null)}>
-                      No thanks
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-            {tagNote && <span className="hint">{tagNote}</span>}
-          </section>
-        )}
 
         <section className="rv-sec">
           <h2 className="rv-h">
@@ -639,6 +599,73 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
             </div>
           </section>
         )}
+        <section className="rv-sec">
+          <div className="cu-dial" id="cu-dial">
+            <div className="cu-dial__top">
+              <b>How much to catch</b>
+              <span>
+                {inAtLevel.length} of {cu.items.length}
+              </span>
+            </div>
+            <div className="segmented" role="radiogroup" aria-label="How much to catch">
+              {CATCH_UP_LEVELS.map((x) => (
+                <button key={x.level} role="radio" aria-checked={lv === x.level} aria-pressed={lv === x.level} onClick={() => setLevel(x.level)}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+            <span className="hint">{CATCH_UP_LEVELS.find((x) => x.level === lv)?.text}</span>
+          </div>
+        </section>
+
+        {(cu.tagSuggestions.length > 0 || (cu.sourceSuggestions?.length ?? 0) > 0 || tagNote) && (
+          <section className="rv-sec">
+            {(cu.sourceSuggestions ?? []).map((sg) => (
+              <div key={sg.sourceId} className="cu-suggest">
+                <span>
+                  You {[sg.kept > 0 && `kept ${plural(sg.kept, 'article')}`, sg.read > 0 && `read ${plural(sg.read, 'article')} in full`].filter(Boolean).join(' and ')} from{' '}
+                  <b>{sg.name}</b> that were in themes lately. Always keep it in your inbox, out of the catch-up?
+                </span>
+                <div className="inline">
+                  <button className="btn btn--primary btn--small" onClick={() => void answerSource(sg.sourceId, sg.name, true)}>
+                    Always keep
+                  </button>
+                  <button className="btn btn--ghost btn--small" onClick={() => void answerSource(sg.sourceId, sg.name, false)}>
+                    No thanks
+                  </button>
+                </div>
+              </div>
+            ))}
+            {cu.tagSuggestions.map((sg) => {
+              const name = tagNames[sg.key] ?? sg.tag;
+              return (
+                <div key={sg.key} className="cu-suggest">
+                  <span>
+                    <b>{sg.name}</b> came up on {sg.mornings} mornings ({plural(sg.items, 'article')}). Make it a tag on all of them?
+                  </span>
+                  <input
+                    id={`cu-tag-${sg.key}`}
+                    className="input"
+                    aria-label="Tag name"
+                    value={name}
+                    maxLength={40}
+                    onChange={(e) => setTagNames((m) => ({ ...m, [sg.key]: e.target.value }))}
+                  />
+                  <div className="inline">
+                    <button className="btn btn--primary btn--small" disabled={!name.trim()} onClick={() => void answerTag(sg.key, name.trim())}>
+                      Make it a tag
+                    </button>
+                    <button className="btn btn--ghost btn--small" onClick={() => void answerTag(sg.key, null)}>
+                      No thanks
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {tagNote && <span className="hint">{tagNote}</span>}
+          </section>
+        )}
+
         {pastList}
       </div>
       <div className="cu-bar">

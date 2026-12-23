@@ -922,7 +922,7 @@ function ReviewsSection({ settings, onSave }: { settings: AppSettings; onSave: (
       <section className="card">
         <OptionSwitch label="Morning catch-up" help="catchUp" value={cu.on} onChange={(v) => void saveCatchUp({ on: v })} />
         <span className="hint">
-          What came in since your last visit, grouped into themes to skim and clear. Likely reads stay in the inbox. It shows in Review › Day.
+          What came in since your last catch-up, grouped into themes to skim and clear. Likely reads stay in the inbox. It shows in Review › Day.
         </span>
         {cu.on && (
           <>

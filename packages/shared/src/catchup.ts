@@ -20,7 +20,7 @@ export interface CatchUpSettings {
   on: boolean;
   /** Local hour it is built (0-23). */
   hour: number;
-  /** Only build when at least this many came in since your last visit. */
+  /** Only build when at least this many came in since the last catch-up you finished. */
   minNew: number;
   /** Also build after a break: when this many arrive while you are away breakHours or more (0 = off). */
   afterBreak: number;
@@ -99,7 +99,7 @@ export interface CatchUpTheme {
 export interface CatchUp {
   id: string;
   builtAt: number;
-  /** Your last visit: the catch-up covers what arrived after it. */
+  /** The end of the last catch-up you finished: this one covers what arrived after it (0 = the whole inbox). */
   fromAt: number;
   toAt: number;
   items: CatchUpItem[];

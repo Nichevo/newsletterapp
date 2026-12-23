@@ -24,8 +24,8 @@ import { newId, now } from './ids';
 import { addTagToItems } from './my-tags';
 import { loadSettings } from './settings';
 
-// Morning catch-up: a start-of-day review of what came in since your last
-// visit, for the many items you would only skim and mark read. The hourly cron
+// Morning catch-up: a start-of-day review of what came in since the last
+// catch-up you finished, for the many items you would only skim and mark read. The hourly cron
 // builds one at the morning hour (or after a long break with a big pile): the
 // Worker picks the unread items, keeps the likely reads out (followed stories,
 // Likely interesting, sources you usually read in full, saved pages), puts
@@ -121,11 +121,32 @@ export async function lastVisit(env: Env): Promise<number> {
   return at > 0 ? at : now() - DAY;
 }
 
+/** A catch-up never reaches further back than this, so a long gap can't make it read the whole inbox. */
+const MAX_BACK_DAYS = 14;
+/** Feed posts carry their own published time, often hours before they were fetched: look this much earlier for them. */
+const LATE_POSTS = 2 * DAY;
+
+/**
+ * Where the next catch-up starts: the end of the last one you finished, so opening one
+ * article doesn't move it. One closed by a newer catch-up doesn't count, which rolls it
+ * into the next. Your last visit when you have never finished one.
+ */
+export async function catchUpStart(env: Env, at: number): Promise<number> {
+  const last = await env.DB.prepare(
+    'SELECT to_at FROM catchups INDEXED BY catchups_recent WHERE done_at IS NOT NULL AND replaced = 0 ORDER BY built_at DESC LIMIT 1',
+  ).first<{ to_at: number }>();
+  return Math.max(last?.to_at ?? (await lastVisit(env)), at - MAX_BACK_DAYS * DAY);
+}
+
+/** What arrived after `from`: by when the app got it, with the published time only bounding the index. */
+const ARRIVED = 'items.received_at > ? AND items.created_at > ?';
+const arrivedBinds = (from: number) => [from - LATE_POSTS, from];
+
 async function unreadSince(env: Env, from: number): Promise<number> {
   const r = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM items INDEXED BY items_status_received WHERE status = 'inbox' AND received_at > ? AND read_at IS NULL AND kind != 'ai'",
+    `SELECT COUNT(*) AS n FROM items INDEXED BY items_status_received WHERE status = 'inbox' AND ${ARRIVED} AND read_at IS NULL AND kind != 'ai'`,
   )
-    .bind(from)
+    .bind(...arrivedBinds(from))
     .first<{ n: number }>();
   return r?.n ?? 0;
 }
@@ -279,11 +300,11 @@ function byCategory(items: CatchUpItem[]): CatchUpTheme[] {
 }
 
 /**
- * Builds a catch-up and queues it for the PC: what arrived since your last visit,
+ * Builds a catch-up and queues it for the PC: what arrived since the last one you finished,
  * or (scope 'all', on demand) everything still unread in the inbox, newest first.
  */
 export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' = 'since'): Promise<CatchUp | null> {
-  const from = scope === 'all' ? 0 : await lastVisit(env);
+  const from = scope === 'all' ? 0 : await catchUpStart(env, at);
   const rows = await env.DB.prepare(
     `SELECT items.id, items.subject, items.source_id, sources.name AS source_name, sources.kind AS source_kind, sources.url AS source_url, sources.catchup AS source_catchup,
             items.received_at, items.summary, items.preheader, COALESCE(items.category, sources.category) AS category,
@@ -292,10 +313,10 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
      FROM items INDEXED BY items_status_received
        LEFT JOIN sources ON sources.id = items.source_id
        LEFT JOIN stories ON stories.id = items.story_id
-     WHERE items.status = 'inbox' AND items.received_at > ? AND items.read_at IS NULL AND items.kind != 'ai'
+     WHERE items.status = 'inbox' AND ${ARRIVED} AND items.read_at IS NULL AND items.kind != 'ai'
      ORDER BY items.received_at DESC LIMIT ?`,
   )
-    .bind(from, MAX_ITEMS)
+    .bind(...arrivedBinds(from), MAX_ITEMS)
     .all<ItemRow>();
   if (rows.results.length === 0) return null;
   const sourceIds = [...new Set(rows.results.map((r) => r.source_id).filter((s): s is string => !!s))];
@@ -328,7 +349,7 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
 
 /**
  * Called by the hourly cron: builds one at the morning hour when enough came in
- * since your last visit, or after a long break with a big pile.
+ * since the last one you finished, or after a long break with a big pile.
  */
 export async function buildCatchUpIfDue(env: Env): Promise<void> {
   const settings = await loadSettings(env);
@@ -336,21 +357,21 @@ export async function buildCatchUpIfDue(env: Env): Promise<void> {
   if (!c.on) return;
   const at = now();
   const latest = await env.DB.prepare('SELECT built_at FROM catchups ORDER BY built_at DESC LIMIT 1').first<{ built_at: number }>();
-  const from = await lastVisit(env);
   const hour = localHour(at, settings.timezone);
-  // The morning one always comes when its hour does. One you didn't use is rolled into it: the new
-  // one covers everything since your last visit, and building it closes the old one.
+  // The morning one always comes when its hour does. One you didn't finish is rolled into it: the new
+  // one covers everything since the last one you finished, and building it closes the old one.
   const morning = hour === c.hour && (!latest || at - latest.built_at >= HOUR);
   // After a break: not overnight (before the morning hour), and not while an unused one still covers the pile.
-  const unused = !!latest && latest.built_at > from;
+  const visit = await lastVisit(env);
+  const unused = !!latest && latest.built_at > visit;
   const away =
     c.afterBreak > 0 &&
     hour >= c.hour &&
     !unused &&
-    at - from >= c.breakHours * HOUR &&
+    at - visit >= c.breakHours * HOUR &&
     (!latest || at - latest.built_at >= c.breakHours * HOUR);
   if (!morning && !away) return;
-  const n = await unreadSince(env, from);
+  const n = await unreadSince(env, await catchUpStart(env, at));
   if ((morning && n >= c.minNew) || (away && n >= c.afterBreak)) await buildCatchUp(env, at);
 }
 
@@ -640,12 +661,12 @@ export function registerCatchUp(app: App) {
     return r ? c.json(r) : c.json({ error: 'not found' }, 404);
   });
 
-  /** Builds one now: since your last visit, or { scope: 'all' } for everything unread in the inbox. */
+  /** Builds one now: since the last one you finished, or { scope: 'all' } for everything unread in the inbox. */
   app.post('/api/catchup/build', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { scope?: unknown };
     const scope = body.scope === 'all' ? 'all' : 'since';
     const r = await buildCatchUp(c.env, now(), scope);
-    return r ? c.json(r) : c.json({ error: scope === 'all' ? 'Nothing unread in your inbox' : 'Nothing has come in since your last visit' }, 409);
+    return r ? c.json(r) : c.json({ error: scope === 'all' ? 'Nothing unread in your inbox' : 'Nothing has come in since your last catch-up' }, 409);
   });
 
   /** Clears items: marked read as "cleared in catch-up", or Not interested (the Probably skip pile). */

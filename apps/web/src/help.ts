@@ -125,13 +125,13 @@ export const HELP = {
     'Whether Mark review done also marks the lead stories and the items in the stories that moved as read. You can change it on each review.',
   ]),
   catchUp: h('Morning catch-up', [
-    'A start-of-day review of what came in since your last visit (the last time you marked anything read), for the items you would only skim. It shows in Review > Day, with a banner at the top of the inbox.',
+    'A start-of-day review of what came in since the last catch-up you finished, for the items you would only skim. It shows in Review > Day, with a banner at the top of the inbox.',
     'Items you are likely to read stay in the inbox and show greyed: stories you follow, Likely interesting (except from sources you only ever skim the headlines of), saved pages, sources you often read in full, and sources you set to Always keep in my inbox. The rest is grouped into themes your PC makes, falling back to your categories, with a short overview. Clear marks a whole theme read, with Undo. Tap Keep on an article first to pull it out: Clear skips it and it stays unread in your inbox.',
     'Items cleared here count as skipped, not read, in Source value and your reading statistics.',
   ]),
   catchUpWhen: h('When it is built', [
-    'Every morning at the hour you pick (in the time zone beside it), if at least the number you set came in since your last visit. It can also be built after a long break: when you have been away for the hours you set and the pile reaches its own number. Break ones are never built overnight, before your morning hour.',
-    'If you didn\'t use the last one, the next one rolls it in: it covers everything since your last visit and the old one is closed. Catch up now on the Day tab makes one at any time, from everything unread or just since your last visit.',
+    'Every morning at the hour you pick (in the time zone beside it), if at least the number you set came in since the last catch-up you finished. It can also be built after a long break: when you have been away for the hours you set and the pile reaches its own number. Break ones are never built overnight, before your morning hour.',
+    'A catch-up is finished when you tap Done or Clear all, or clear every theme. If you didn\'t finish the last one, the next one rolls it in, going back up to two weeks, and the old one is closed. Catch up now on the Day tab makes one at any time, from everything unread or just since your last catch-up.',
   ]),
   catchUpLevel: h('How much to catch', [
     'Light takes only the top layer: Probably skip (adverts, Probably not for you, sources you often mark Not interested) and sources you nearly always skip. Normal takes everything except the likely reads. Deep also takes sources you read in full now and then (sources you usually read in full stay out on every setting).',
