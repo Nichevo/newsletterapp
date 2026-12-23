@@ -74,6 +74,14 @@ export class Embeddings {
   private ready = false;
   private lastKey = '';
   private dirty = true;
+  /** Articles the app wouldn't flag Likely interesting (sources you only read by headline). */
+  private refused = new Set<string>();
+
+  /** Whether a rescore looks at this item at all (in the store and recent). */
+  private scoredNow(id: string): boolean {
+    const e = this.items.get(id);
+    return !!e && e.at >= Date.now() - RECENT_MS;
+  }
 
   constructor(
     private cfg: LocalConfig,
@@ -304,6 +312,9 @@ export class Embeddings {
       for (const [id] of scored.slice(0, Math.floor(recent * share * UNLIKELY_SHARE_OF_LIKELY))) next.add(id);
     }
     const now = new Set(state.unlikely);
+    // Keep the flag once you mark the article Not interested or star it, or once it's too old to score.
+    const starredNow = new Set(state.interesting);
+    for (const id of now) if (!likely.has(id) && (marked.has(id) || starredNow.has(id) || !this.scoredNow(id))) next.add(id);
     const set = [...next].filter((id) => !now.has(id));
     const unset = [...now].filter((id) => !next.has(id));
     if (set.length || unset.length) {
@@ -325,7 +336,7 @@ export class Embeddings {
       const since = Date.now() - RECENT_MS;
       const scored: [string, number][] = [];
       for (const [id, e] of this.items) {
-        if (e.at < since || starred.has(id) || readIds.has(id)) continue;
+        if (e.at < since || starred.has(id) || readIds.has(id) || this.refused.has(id)) continue;
         // The average of the three closest stars: near one oddball star isn't enough.
         const fromStars = stars.length ? Embeddings.closest3(e.v, stars) : 0;
         const fromReads = reads.length ? Embeddings.closest3(e.v, reads) - READ_DISCOUNT : 0;
@@ -337,10 +348,18 @@ export class Embeddings {
       for (const [id, score] of scored) if (score >= cut) next.add(id);
     }
     const now = new Set(state.likely);
+    // A flag stays once the article is read in full, starred or too old to score:
+    // that it was flagged is how the app learns whether the flag was right.
+    for (const id of now) if (starred.has(id) || readIds.has(id) || !this.scoredNow(id)) next.add(id);
     const set = [...next].filter((id) => !now.has(id));
     const unset = [...now].filter((id) => !next.has(id));
     if (set.length || unset.length) {
-      await this.app.likelySave(set, unset);
+      const res = await this.app.likelySave(set, unset);
+      // Articles from sources you only read by headline aren't flagged; don't offer them again.
+      for (const id of res.refused ?? []) {
+        this.refused.add(id);
+        next.delete(id);
+      }
       log(`likely interesting: ${next.size} flagged (+${set.length} -${unset.length}) from ${stars.length} stars and ${reads.length} read in full`);
     }
     await this.rescoreUnlikely(state, stars, reads, next);
