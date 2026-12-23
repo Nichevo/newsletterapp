@@ -29,7 +29,8 @@ export interface KeyPick extends KeySortMark {
   id: string;
 }
 
-interface Row {
+/** What the ranking goes by, for one unread article. */
+export interface KeyRow {
   id: string;
   source_id: string | null;
   source_name: string | null;
@@ -55,9 +56,10 @@ export async function keyArticles(env: Env, fresh = false, at = now()): Promise<
   return picks;
 }
 
-type Built = KeyPick & { because: string };
+/** `because` is for the record of picks: the group and the rule that put it there. */
+export type RankedPick = KeyPick & { because: string };
 
-async function buildKey(env: Env, at: number): Promise<Built[]> {
+async function buildKey(env: Env, at: number): Promise<RankedPick[]> {
   // First, on its own: working the habits out is the one big read, and the rest shares it.
   const habits = await sourceHabits(env, at);
   const [found, leaving] = await Promise.all([
@@ -69,27 +71,42 @@ async function buildKey(env: Env, at: number): Promise<Built[]> {
          AND items.likely IS NOT -1 AND items.sponsored IS NOT 2 AND items.kind != 'ai'`,
     )
       .bind(at - LIKELY_DAYS * DAY)
-      .all<Row>(),
+      .all<KeyRow>(),
     leavingSoon(env, 1, at),
   ]);
-  const rows = found.results;
-  const habitOf = (r: { source_id: string | null }): SourceHabit | undefined => (r.source_id ? habits.get(r.source_id) : undefined);
-  const score = (r: { score: number | null }) => r.score ?? 0;
-  const out: Built[] = [];
+  // The row itself already says it's in a story you follow, or Likely interesting.
+  const out = (await rankKey(env, found.results, habits, at, KEY_MAX)).map((p) => (p.because === 'big:followed' || p.because === 'likely:near' ? { ...p, why: '' } : p));
+  // ---- Last chance: news going tonight or tomorrow, closest to what you read.
+  const taken = new Set(out.map((p) => p.id));
+  for (const f of leaving.filter((f) => !taken.has(f.id) && f.likely !== -1).slice(0, KEY_MAX.last)) out.push({ id: f.id, group: 'last', why: '', because: 'last' });
+  return out;
+}
+
+/** Big stories, then likely for you, out of these unread articles: for the Key sort and the top of the catch-up. */
+export async function rankKey(
+  env: Env,
+  rows: KeyRow[],
+  habits: Map<string, SourceHabit>,
+  at: number,
+  max: { big: number; likely: number },
+): Promise<RankedPick[]> {
+  const habitOf = (r: KeyRow): SourceHabit | undefined => (r.source_id ? habits.get(r.source_id) : undefined);
+  const score = (r: KeyRow) => r.score ?? 0;
+  const out: RankedPick[] = [];
   const taken = new Set<string>();
-  const add = (r: { id: string }, group: KeyGroup, why: string, because: string) => {
+  const add = (r: KeyRow, group: KeyGroup, why: string, because: string) => {
     taken.add(r.id);
     out.push({ id: r.id, group, why, because });
   };
 
   // ---- Big stories: ones you follow, then the ones most sources ran. One article each.
-  const stories = new Map<string, Row[]>();
+  const stories = new Map<string, KeyRow[]>();
   for (const r of rows) {
     if (!r.story_id || (!r.followed_at && ((r.story_sources ?? 0) < BIG_SOURCES || (r.story_last_at ?? 0) < at - BIG_DAYS * DAY))) continue;
     if (!r.followed_at && r.received_at < at - BIG_DAYS * DAY) continue;
     stories.set(r.story_id, [...(stories.get(r.story_id) ?? []), r]);
   }
-  const size = (list: Row[]) => list[0]?.story_sources ?? 0;
+  const size = (list: KeyRow[]) => list[0]?.story_sources ?? 0;
   const biggest = [...stories]
     .sort(([, a], [, b]) => Number(!!b[0]?.followed_at) - Number(!!a[0]?.followed_at) || size(b) - size(a) || score(b[0]!) - score(a[0]!))
     .slice(0, BIG_LOOK);
@@ -105,7 +122,7 @@ async function buildKey(env: Env, at: number): Promise<Built[]> {
   }
   const told = new Set<string>();
   for (const [id, list] of biggest) {
-    if (told.size >= KEY_MAX.big) break;
+    if (told.size >= max.big) break;
     const followed = !!list[0]?.followed_at;
     if (known.has(id) && !followed) continue;
     // The one to read: from a source you do more than skim, close to what you like, then the Top score.
@@ -117,27 +134,24 @@ async function buildKey(env: Env, at: number): Promise<Built[]> {
         b.received_at - a.received_at,
     )[0]!;
     told.add(id);
-    add(best, 'big', followed ? '' : `${size(list)} sources`, followed ? 'big:followed' : `big:${size(list)} sources`);
+    add(best, 'big', followed ? 'A story you follow' : `In ${size(list)} sources`, followed ? 'big:followed' : `big:${size(list)} sources`);
   }
 
   // ---- Likely for you: sources you usually read, and Likely interesting (not from sources you only skim).
-  const often = (r: Row) => r.source_catchup === 'keep' || oftenReadInFull(habitOf(r));
-  const near = (r: Row) => r.likely === 1 && !headlineOnly(habitOf(r));
+  const often = (r: KeyRow) => r.source_catchup === 'keep' || oftenReadInFull(habitOf(r));
+  const near = (r: KeyRow) => r.likely === 1 && !headlineOnly(habitOf(r));
   const likely = rows
     .filter((r) => !taken.has(r.id) && !(r.story_id && told.has(r.story_id)) && (often(r) || near(r)))
     .sort((a, b) => Number(often(b)) + Number(near(b)) - Number(often(a)) - Number(near(a)) || score(b) - score(a) || b.received_at - a.received_at);
   const perSource = new Map<string, number>();
   let n = 0;
   for (const r of likely) {
-    if (n >= KEY_MAX.likely) break;
+    if (n >= max.likely) break;
     const from = r.source_id ?? r.id;
     if ((perSource.get(from) ?? 0) >= PER_SOURCE) continue;
     perSource.set(from, (perSource.get(from) ?? 0) + 1);
     n++;
-    add(r, 'likely', often(r) ? `You usually read ${r.source_name ?? 'these'}` : '', often(r) ? (near(r) ? 'likely:source+near' : 'likely:source') : 'likely:near');
+    add(r, 'likely', often(r) ? `You usually read ${r.source_name ?? 'these'}` : 'Likely interesting', often(r) ? (near(r) ? 'likely:source+near' : 'likely:source') : 'likely:near');
   }
-
-  // ---- Last chance: news going tonight or tomorrow, closest to what you read.
-  for (const f of leaving.filter((f) => !taken.has(f.id) && f.likely !== -1).slice(0, KEY_MAX.last)) add(f, 'last', '', 'last');
   return out;
 }

@@ -86,6 +86,15 @@ export interface CatchUpItem {
   skip?: CatchUpSkip;
 }
 
+/** One of the articles picked out at the top (apps/worker/src/key.ts ranks them, as for the Key sort). */
+export interface CatchUpFirst {
+  id: string;
+  /** Why it's there: "In 6 sources", "Likely interesting". */
+  why: string;
+}
+/** At most this many of each are picked out. */
+export const CATCH_UP_FIRST = { big: 2, likely: 3 };
+
 export interface CatchUpTheme {
   id: string;
   name: string;
@@ -112,6 +121,10 @@ export interface CatchUp {
   doneAt: number | null;
   /** Ids from the catch-up that are now read or gone (cleared here or elsewhere). */
   goneIds: string[];
+  /** The few worth reading first, best first: Clear leaves them in the inbox. */
+  first: CatchUpFirst[];
+  /** Labelled information rather than news, still unread: Clear leaves them too, unless you say otherwise. */
+  infoIds: string[];
   /** Pulled out of their theme with Keep: Clear skips them and they stay unread in the inbox. */
   keptIds: string[];
   /** Cleared from this catch-up, by how: themes and Clear all, or the Probably skip pile. */
