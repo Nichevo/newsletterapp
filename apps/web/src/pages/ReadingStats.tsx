@@ -339,6 +339,11 @@ function HowYouRead({ data: { how, days } }: { data: ReadingStats }) {
             </tbody>
           </table>
         </div>
+        {how.expired > 0 && (
+          <span className="hint">
+            {how.expired} unread news article{how.expired === 1 ? '' : 's'} <Link to="/expired">expired</Link> as well. {how.expired === 1 ? 'It isn’t' : 'They aren’t'} counted as read.
+          </span>
+        )}
         <span className="hint">Items marked read in the last {days} days. Items read before the app started recording this are left out.</span>
       </section>
     </div>

@@ -16,6 +16,7 @@ import {
   type SourceType,
 } from '@newsletterapp/shared';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { IconChevron, IconFilter } from '../icons';
 import { keysShown } from '../keySentences';
 
@@ -225,6 +226,10 @@ export function FilterBar({
                     {VIEW_LABEL[v]}
                   </button>
                 ))}
+                {/* A page of its own, with Put back. */}
+                <Link to="/expired" className="pill">
+                  Expired
+                </Link>
               </div>
             </div>
           )}

@@ -2211,6 +2211,7 @@ select {
   transform: translateX(-50%);
   bottom: calc(76px + var(--safe-bottom) - var(--vv-gap) + 12px);
   z-index: 35;
+  width: max-content;
   max-width: min(92vw, 520px);
   background: var(--ink);
   color: var(--bg);
@@ -6219,7 +6220,7 @@ a.chip { text-decoration: none; }
 }
 
 .backagain {
-  margin: 8px 0;
+  margin: 8px 16px;
   border: 1px solid var(--border-strong);
   background: var(--teal-tint);
   border-radius: var(--radius);
@@ -6239,9 +6240,12 @@ a.chip { text-decoration: none; }
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  gap: 10px;
+  text-align: left;
 }
 
 .backagain__fold {
+  flex: none;
   font-weight: 400;
   font-size: 13px;
   color: var(--muted);
@@ -6516,6 +6520,191 @@ a.chip { text-decoration: none; }
   background: var(--amber-tint);
   color: var(--amber-deep);
   font-size: 14px;
+}
+
+/* ---------- Expiring news ---------- */
+
+.exchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--amber-deep);
+  background: var(--amber-tint);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.exchip--button {
+  position: relative;
+  border-color: color-mix(in srgb, var(--amber-ink) 45%, transparent);
+  cursor: pointer;
+}
+
+/* A bigger area to tap than the tag itself. */
+.exchip--button::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+
+.extag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  min-height: 40px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--amber-deep);
+  background: var(--amber-tint);
+  border: 1px solid color-mix(in srgb, var(--amber-ink) 45%, transparent);
+  border-radius: 20px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.extag svg {
+  flex: none;
+}
+
+/* Information: one more chip among the others, only there to put a wrong label right. */
+.extag--quiet {
+  min-height: 0;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+  border-color: var(--border-strong);
+  padding: 3px 10px;
+}
+
+.exsheet__choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  justify-content: center;
+  padding: 10px 0;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.exsheet__choice span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.expiring {
+  background: var(--amber-tint);
+}
+
+.expiring .backagain__head,
+.expiring .backagain__fold {
+  color: var(--amber-deep);
+}
+
+.expiring .backagain__undo {
+  background: var(--surface);
+}
+
+.exlist {
+  padding: 0 16px 16px;
+}
+
+.exlist__day {
+  margin: 18px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.exlist__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.exlist__row .btn {
+  flex: none;
+}
+
+.exlist__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.exlist__source {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.exlist__title {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.exnums {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.exnums div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.exnums strong {
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.exnums span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.exnums__miss {
+  color: var(--amber-ink);
+}
+
+.exstays {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.exstays li {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.exstays li:first-child {
+  border-top: none;
 }
 
 /* "Summary is all" in the trial views: a small chip that sits in a meta line. */

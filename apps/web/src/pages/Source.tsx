@@ -300,6 +300,24 @@ export function SourcePage() {
             </div>
           )}
 
+          {source.kind !== 'ai' && !source.savedPages && (
+            <div className="section">
+              <span className="label">Expiring news<Help topic="srcExpiry" /></span>
+              <section className="card">
+                <label className="switchrow">
+                  <span style={{ fontSize: 15 }}>Never expire anything from here</span>
+                  <input type="checkbox" checked={source.neverExpires} onChange={(e) => void update({ neverExpires: e.target.checked })} />
+                </label>
+                <span className="hint">
+                  {source.neverExpires
+                    ? `Its ${noun}s stay in the inbox until you deal with them, news or not.`
+                    : 'Decided per article: unread news can leave the inbox by itself, information never does.'}{' '}
+                  <Link to="/settings/expiry">Settings</Link>
+                </span>
+              </section>
+            </div>
+          )}
+
           {isWeb && <FetchSection source={source} onUpdate={(p) => void update(p)} onCheck={() => void checkNow()} />}
           {isWeb && <PostFilterSection source={source} onUpdate={(p) => void update(p)} />}
           {isWeb && <TroubleshootSection source={source} />}

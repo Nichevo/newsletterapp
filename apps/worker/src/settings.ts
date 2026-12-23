@@ -6,6 +6,10 @@ import {
   type BringBackSettings,
   type CatchUpSettings,
   DEFAULT_SETTINGS,
+  DEFAULT_EXPIRY,
+  EXPIRY_DAYS_CHOICES,
+  type ExpiryDays,
+  type ExpirySettings,
   INDEX_TYPES,
   type IndexType,
   DEFAULT_SKIP_SITES,
@@ -176,6 +180,8 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
     topLean: tu.topLean === 'newest' || tu.topLean === 'balanced' || tu.topLean === 'favourites' ? tu.topLean : bt.topLean,
     hideUnlikely: typeof tu.hideUnlikely === 'boolean' ? tu.hideUnlikely : (bt.hideUnlikely ?? false),
   };
+  const ex = (input.expiry && typeof input.expiry === 'object' ? input.expiry : {}) as Partial<ExpirySettings>;
+  const exBase = base.expiry ?? DEFAULT_EXPIRY;
   const bb = (input.bringBack && typeof input.bringBack === 'object' ? input.bringBack : {}) as Partial<BringBackSettings>;
   const bbBase = base.bringBack ?? DEFAULT_BRING_BACK;
   // Plain email addresses only, lower-case, no duplicates.
@@ -205,6 +211,11 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
     bringBack: {
       savedDays: oneOf(bb.savedDays, BRING_BACK_SAVED_CHOICES, bbBase.savedDays),
       starredDays: oneOf(bb.starredDays, BRING_BACK_STARRED_CHOICES, bbBase.starredDays),
+    },
+    expiry: {
+      mode: ex.mode === 'off' || ex.mode === 'practice' || ex.mode === 'on' ? ex.mode : exBase.mode,
+      days: oneOf(ex.days, EXPIRY_DAYS_CHOICES, exBase.days) as ExpiryDays,
+      headsUp: typeof ex.headsUp === 'boolean' ? ex.headsUp : exBase.headsUp,
     },
   };
 }

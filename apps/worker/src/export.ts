@@ -25,6 +25,9 @@ export const EXPORT_TABLES = [
   // Adverts: the AI's calls and yours.
   'item_ads',
   'item_returns',
+  // News labels, what expired, and what was picked for you.
+  'item_expiry',
+  'item_picks',
   // Lean and establishment: the PC's ratings and yours, and article hints.
   'source_bias',
   'item_bias',
@@ -33,7 +36,7 @@ export const EXPORT_TABLES = [
 ] as const;
 
 /** The ones stored without a rowid (small): paged in the order of their own key. */
-const KEYED_TABLES = { source_bias: 'source_id', item_bias: 'item_id' } as const;
+const KEYED_TABLES = { source_bias: 'source_id', item_bias: 'item_id', item_expiry: 'item_id', item_picks: 'item_id, pick' } as const;
 
 type App = Hono<{ Bindings: Env; Variables: AppVariables }>;
 
@@ -169,7 +172,7 @@ ${body}
 
   app.get('/api/export/events', async (c) => {
     const after = Number(c.req.query('after') ?? 0) || 0;
-    const rows = await c.env.DB.prepare(`SELECT id, item_id, type, value, device, at FROM events WHERE id > ? ORDER BY id LIMIT ${PAGE * 4}`)
+    const rows = await c.env.DB.prepare(`SELECT id, item_id, type, value, device, at, place FROM events WHERE id > ? ORDER BY id LIMIT ${PAGE * 4}`)
       .bind(after)
       .all<{ id: number }>();
     const last = rows.results[rows.results.length - 1];

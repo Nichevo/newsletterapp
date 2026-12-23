@@ -64,6 +64,8 @@ export async function tidyDeleted(env: Env): Promise<number> {
       env.DB.prepare('DELETE FROM item_ads WHERE item_id = ?').bind(row.id),
       env.DB.prepare('DELETE FROM item_bias WHERE item_id = ?').bind(row.id),
       env.DB.prepare('DELETE FROM item_returns WHERE item_id = ?').bind(row.id),
+      env.DB.prepare('DELETE FROM item_expiry WHERE item_id = ?').bind(row.id),
+      env.DB.prepare('DELETE FROM item_picks WHERE item_id = ?').bind(row.id),
       env.DB.prepare('UPDATE highlights SET deleted_at = ? WHERE item_id = ? AND deleted_at IS NULL').bind(t, row.id),
       env.DB.prepare('DELETE FROM fetch_jobs WHERE item_id = ?').bind(row.id),
       // Key sentences, and its cites of studies and links (their counts go down with it).

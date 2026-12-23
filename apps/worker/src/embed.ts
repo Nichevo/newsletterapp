@@ -1,10 +1,12 @@
 import type { Hono } from 'hono';
-import { DEPTH_UNREAD_DAYS, type EmbedJob, type EmbedResult, type HelperHeartbeat, type LikelyState } from '@newsletterapp/shared';
+import type { EmbedJob, EmbedResult, HelperHeartbeat, LikelyState } from '@newsletterapp/shared';
 import { readJson, writeJson } from './ai';
 import { parseList } from './db';
 import { levelSql } from './depth';
 import type { AppVariables, Env } from './env';
+import { headlineOnly, sourceHabits } from './habits';
 import { now } from './ids';
+import { pickStatements, unpickStatements } from './picks';
 import { assignStories } from './stories';
 import { loadSettings } from './settings';
 
@@ -43,47 +45,33 @@ const READ_FULL_CACHE_MS = 6 * 3_600_000;
 /** Flags the PC still rescores: as far back as the helper looks (its RECENT_MS). Older flags just stay. */
 const LIKELY_RECENT_DAYS = 30;
 
-/**
- * Sources you only read by headline (Techmeme-style): 10+ articles rated in the last
- * 21 days and under 5% of them read in full. Same rule as the catch-up's "headline
- * only" (catchup.ts). Their articles aren't flagged Likely interesting, because
- * close in topic to what you read isn't the same as "you'll open this one".
- */
-const HEADLINE_ONLY_DAYS = 21;
-const HEADLINE_ONLY_RATED = 10;
-const HEADLINE_ONLY_FULL = 0.05;
-const HEADLINE_ONLY_CACHE_MS = 6 * 3_600_000;
+const HEADLINE_ONLY_CHECK_MS = 6 * 3_600_000;
 
 /**
- * One grouped read of three weeks of items, cached 6 hours. When it's worked out
- * afresh it also takes Likely interesting off those sources' unread articles (the
- * read ones keep it, so the flag's track record stays honest).
+ * Sources you only read by headline (Techmeme-style; habits.ts, the same rule as the
+ * catch-up and expiring news). Their articles aren't flagged Likely interesting, because
+ * close in topic to what you read isn't the same as "you'll open this one". Every few
+ * hours this also takes the flag off those sources' unread articles (the read ones keep
+ * it, so the flag's track record stays honest).
  */
 async function headlineOnlySources(env: Env): Promise<string[]> {
-  const cached = await readJson<{ at: number; ids: string[] }>(env, 'likely_headline_only');
-  if (cached && now() - cached.at < HEADLINE_ONLY_CACHE_MS) return cached.ids;
   const t = now();
-  const rows = await env.DB.prepare(
-    `SELECT source_id, COUNT(*) AS rated, SUM(lvl >= 4) AS full_reads
-       FROM (SELECT items.source_id, ${levelSql('items', 'ir', t - DEPTH_UNREAD_DAYS * 86_400_000)} AS lvl
-             FROM items INDEXED BY items_status_received LEFT JOIN item_reads ir ON ir.item_id = items.id
-             WHERE items.status IN ('inbox', 'archived') AND items.received_at >= ? AND items.source_id IS NOT NULL)
-     WHERE lvl IS NOT NULL GROUP BY source_id`,
-  )
-    .bind(t - HEADLINE_ONLY_DAYS * 86_400_000)
-    .all<{ source_id: string; rated: number; full_reads: number | null }>();
-  const ids = rows.results
-    .filter((r) => r.rated >= HEADLINE_ONLY_RATED && (r.full_reads ?? 0) / r.rated < HEADLINE_ONLY_FULL)
-    .map((r) => r.source_id)
+  const ids = [...(await sourceHabits(env, t))]
+    .filter(([, h]) => headlineOnly(h))
+    .map(([id]) => id)
     .slice(0, 50);
-  await writeJson(env, 'likely_headline_only', { at: t, ids });
+  const last = await readJson<{ at: number }>(env, 'likely_headline_only');
+  if (last && t - last.at < HEADLINE_ONLY_CHECK_MS) return ids;
+  await writeJson(env, 'likely_headline_only', { at: t });
   if (ids.length) {
-    await env.DB.prepare(
+    const cleared = await env.DB.prepare(
       `UPDATE items INDEXED BY items_likely SET likely = NULL
-        WHERE likely = 1 AND received_at >= ? AND read_at IS NULL AND source_id IN (${ids.map(() => '?').join(',')})`,
+        WHERE likely = 1 AND received_at >= ? AND read_at IS NULL AND source_id IN (${ids.map(() => '?').join(',')}) RETURNING id`,
     )
       .bind(t - LIKELY_RECENT_DAYS * 86_400_000, ...ids)
-      .run();
+      .all<{ id: string }>();
+    const stmts = unpickStatements(env, 'likely', cleared.results.map((r) => r.id), t);
+    if (stmts.length) await env.DB.batch(stmts);
   }
   return ids;
 }
@@ -298,6 +286,9 @@ export function registerEmbed(app: App) {
           : c.env.DB.prepare('UPDATE items SET likely = -1 WHERE id = ? AND likely IS NOT 1').bind(id),
       ),
       ...unset.map((id) => c.env.DB.prepare('UPDATE items SET likely = NULL WHERE id = ?1 AND likely = ?2').bind(id, flag)),
+      // The lasting record of both (picks.ts).
+      ...pickStatements(c.env, flag === 1 ? 'likely' : 'unlikely', set.map((id) => ({ id }))),
+      ...unpickStatements(c.env, flag === 1 ? 'likely' : 'unlikely', unset),
     ];
     for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
     return c.json({ ok: true, refused });

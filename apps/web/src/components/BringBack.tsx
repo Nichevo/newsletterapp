@@ -2,6 +2,7 @@ import type { BackAgainEntry, BringBack, ItemSummary } from '@newsletterapp/shar
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { setOpenedFrom } from '../openedFrom';
 
 /**
  * Bring saved and starred articles back later: the date line on articles, the sheet
@@ -274,6 +275,12 @@ export function BackAgainStrip() {
     }
   }
 
+  /** Opening one from here counts as Done. */
+  function opened(entry: BackAgainEntry) {
+    setOpenedFrom('back-again');
+    void api.backAgainAction(entry.item.id, 'done').catch(() => undefined);
+  }
+
   if (!entries.length && !undo) return null;
   return (
     <section className="backagain" aria-label="Back again">
@@ -290,11 +297,11 @@ export function BackAgainStrip() {
               {whyLine(e)}
               {e.item.sourceName ? ` · ${e.item.sourceName}` : ''}
             </span>
-            <Link to={`/item/${e.item.id}`} className="backagain__title" onClick={() => void api.backAgainAction(e.item.id, 'done').catch(() => undefined)}>
+            <Link to={`/item/${e.item.id}`} className="backagain__title" onClick={() => opened(e)}>
               {e.item.subject}
             </Link>
             <div className="backagain__actions">
-              <Link to={`/item/${e.item.id}`} className="btn btn--primary btn--small" onClick={() => void api.backAgainAction(e.item.id, 'done').catch(() => undefined)}>
+              <Link to={`/item/${e.item.id}`} className="btn btn--primary btn--small" onClick={() => opened(e)}>
                 Open
               </Link>
               <button className="btn btn--small" onClick={() => void act(e, 'later')} title="The same wait again">

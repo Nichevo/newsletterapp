@@ -4,7 +4,7 @@ import { adInfo, registerAdverts } from './adverts';
 import { attachTilts, biasWhere, registerBias } from './bias';
 import { attachReturns, registerReturns, startReturn, stopReturn } from './returns';
 import { loadTagEdits, registerMyTags, tagCountsFor, tagEditInfo } from './my-tags';
-import { canMergeAway, emptyDepth, DEFAULT_OLD_LINK_DAYS, DEFAULT_REDDIT_COMMENTS, OLD_LINK_CHOICES, REDDIT_COMMENT_CHOICES, isKeyKind, KEY_FILTER_TOKEN as KEY_TOKEN, normalizePostFilter, parseFilterSet, tagKey, SAVE_LOCAL_PART, type FileFilter, type KeyMark, type SaveAddressInfo } from '@newsletterapp/shared';
+import { canMergeAway, emptyDepth, DEFAULT_OLD_LINK_DAYS, DEFAULT_REDDIT_COMMENTS, OLD_LINK_CHOICES, REDDIT_COMMENT_CHOICES, isKeyKind, KEY_FILTER_TOKEN as KEY_TOKEN, normalizePostFilter, OPEN_PLACE_RE, parseFilterSet, tagKey, SAVE_LOCAL_PART, type FileFilter, type KeyMark, type SaveAddressInfo } from '@newsletterapp/shared';
 import type {
   Platform,
   AiMode,
@@ -62,6 +62,8 @@ import { registerRefs } from './refs';
 import { registerKeyStats } from './keystats';
 import { registerReviews } from './reviews';
 import { registerCatchUp } from './catchup';
+import { attachExpiry, expirySettingsChanged, registerExpiry } from './expiry';
+import { noteRuleChanges } from './picks';
 import { registerFollow } from './follow';
 import { registerStories, toStoryInfo } from './stories';
 import { registerEmbed } from './embed';
@@ -182,6 +184,7 @@ registerAdverts(app);
 registerBias(app);
 registerMyTags(app);
 registerReturns(app, loadItemsById);
+registerExpiry(app, loadItem, loadItemsById);
 
 // ---------- Items ----------
 
@@ -204,7 +207,9 @@ const VIEW_WHERE: Record<ItemView, string> = {
   unlikely: "items.likely = -1 AND items.status = 'inbox' AND items.read_at IS NULL",
   // Matches the partial index items_adverts (migration 0048). Adverts moved out of the Inbox live here, not in Archived.
   adverts: "items.sponsored = 2 AND items.status IN ('inbox', 'archived')",
-  archived: "items.status = 'archived' AND items.sponsored IS NOT 2",
+  // Expired news has its own list (expiry.ts).
+  archived:
+    "items.status = 'archived' AND items.sponsored IS NOT 2 AND NOT EXISTS (SELECT 1 FROM item_expiry WHERE item_expiry.item_id = items.id AND item_expiry.outcome = 'expired')",
 };
 
 /**
@@ -406,6 +411,8 @@ app.get('/api/items', async (c) => {
   await attachTilts(c.env, summaries).catch((err: unknown) => console.error('bias tilts failed', err));
   // When saved and starred articles come back (one read per row, only on those two lists).
   if (view === 'saved' || view === 'interesting') await attachReturns(c.env, summaries);
+  // Unread news in its last two days says so.
+  await attachExpiry(c.env, summaries).catch((err: unknown) => console.error('expiry dates failed', err));
   const body: ItemListResponse = {
     items: summaries,
     nextCursor:
@@ -595,7 +602,7 @@ app.get('/api/items/:id', async (c) => {
   if (item.tags.length) item.tagCounts = counts;
   Object.assign(item, tagEditInfo(item.tags, edits));
   item.ads = await adInfo(c.env, item.id, item.advert);
-  await attachReturns(c.env, [item]);
+  await Promise.all([attachReturns(c.env, [item]), attachExpiry(c.env, [item], true)]);
   return c.json(item);
 });
 
@@ -747,9 +754,9 @@ export async function markRead(env: Env, ids: string[], via: ReadVia, device: Re
   return changed;
 }
 
-async function logEvent(env: Env, itemId: string, type: ReadingEventType, value?: number, device?: string) {
-  await env.DB.prepare('INSERT INTO events (item_id, type, value, device, at) VALUES (?, ?, ?, ?, ?)')
-    .bind(itemId, type, value ?? null, device ?? null, now())
+async function logEvent(env: Env, itemId: string, type: ReadingEventType, value?: number, device?: string, place?: string) {
+  await env.DB.prepare('INSERT INTO events (item_id, type, value, device, at, place) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(itemId, type, value ?? null, device ?? null, now(), place ?? null)
     .run();
 }
 
@@ -837,7 +844,9 @@ app.post('/api/items/:id/:action', async (c) => {
   if (action === 'events') {
     const input = (await c.req.json().catch(() => null)) as ReadingEventInput | null;
     if (!input?.type) return c.json({ error: 'type required' }, 400);
-    await logEvent(c.env, id, input.type, input.value, input.device);
+    // An open also says where it was opened from, so the sorts and picks can be judged later.
+    const place = input.type === 'open' && typeof input.place === 'string' && OPEN_PLACE_RE.test(input.place) ? input.place : undefined;
+    await logEvent(c.env, id, input.type, input.value, input.device, place);
     await applyDepthEvent(c.env, id, input.type, input.value);
     if (input.type === 'link_click' && typeof input.url === 'string') {
       await recordLinkClick(c.env, id, input.url.slice(0, 2000)).catch((err: unknown) => console.error('link click not recorded', err));
@@ -859,11 +868,13 @@ app.post('/api/items/:id/:action', async (c) => {
     }
   }
   if (def.event) await logEvent(c.env, id, def.event);
+  // Taking expired news out of the archive is putting it back: it never expires again.
+  if (action === 'unarchive') await c.env.DB.prepare("UPDATE item_expiry SET outcome = 'back', clock_at = NULL WHERE item_id = ? AND outcome = 'expired'").bind(id).run();
   // Bring back later: a save or a star sets a date (Settings > Reading); taking both off clears it.
   if (action === 'save' || action === 'interesting') await startReturn(c.env, id, action === 'save' ? 'saved' : 'starred', now());
   else if (action === 'unsave' || action === 'uninteresting') await stopReturn(c.env, id);
   const item = await loadItem(c.env, id);
-  if (item) await attachReturns(c.env, [item]);
+  if (item) await Promise.all([attachReturns(c.env, [item]), attachExpiry(c.env, [item], true)]);
   return item ? c.json(item) : c.json({ error: 'not found' }, 404);
 });
 
@@ -1214,6 +1225,7 @@ app.post('/api/sources/:id', async (c) => {
     }
   }
   if (typeof input.name === 'string' && input.name.trim()) set('name = ?', input.name.trim().slice(0, 200));
+  if (typeof input.neverExpires === 'boolean') set('expires = ?', input.neverExpires ? 'never' : null);
   if (input.catchUp === 'keep' || input.catchUp === 'no' || input.catchUp === null) set('catchup = ?', input.catchUp);
   if (input.keySentences === 'auto' || input.keySentences === 'always' || input.keySentences === 'never')
     set('key_sentences = ?', input.keySentences === 'auto' ? null : input.keySentences);
@@ -1326,6 +1338,8 @@ app.put('/api/settings', async (c) => {
   const before = await loadSettings(c.env);
   const settings = normalizeSettings(input, before);
   await saveSettings(c.env, settings);
+  await noteRuleChanges(c.env, before, settings);
+  await expirySettingsChanged(c.env, before, settings);
   // A kind switched on here starts with new items only; a source's own page can go further back.
   const switchedOn = (Object.keys(settings.aiByKind) as SummaryKind[]).filter((k) => settings.aiByKind[k] && !before.aiByKind[k]);
   const categoriesChanged = settings.aiOffCategories.join('\n') !== before.aiOffCategories.join('\n');

@@ -17,7 +17,8 @@ import { CATCH_UP_SOURCE_DAYS, CATCH_UP_SOURCE_MIN, THEME_TAG_DAYS, THEME_TAG_MO
 import type { Hono } from 'hono';
 import { deviceOf, markRead } from './api';
 import { isSavedPages, parseList, storyTitle } from './db';
-import { levelSql, unreadCutoff } from './depth';
+import { levelSql } from './depth';
+import { headlineOnly, oftenReadInFull, sourceHabits, type SourceHabit } from './habits';
 import { localHour } from './digest';
 import type { AppVariables, Env } from './env';
 import { newId, now } from './ids';
@@ -47,8 +48,6 @@ const LEASE_MS = 20 * 60_000;
 const MAX_ATTEMPTS = 3;
 /** Most items one catch-up holds (newest first). */
 const MAX_ITEMS = 400;
-/** How far back a source's reading is looked at to place its items. */
-const SOURCE_DAYS = 60;
 
 interface Row {
   id: string;
@@ -174,33 +173,6 @@ interface ItemRow {
   tags: string | null;
 }
 
-interface SourceHabit {
-  rated: number;
-  full: number;
-  skipped: number;
-  notInterested: number;
-}
-
-/** How you treated each source's items over the last two months (before this catch-up). */
-async function sourceHabits(env: Env, sourceIds: string[], before: number): Promise<Map<string, SourceHabit>> {
-  const out = new Map<string, SourceHabit>();
-  for (let i = 0; i < sourceIds.length; i += 80) {
-    const chunk = sourceIds.slice(i, i + 80);
-    const rows = await env.DB.prepare(
-      `SELECT source_id, COUNT(*) AS rated, SUM(lvl >= 4) AS full, SUM(lvl <= 1) AS skipped, SUM(lvl = 0) AS ni
-       FROM (SELECT items.source_id, ${levelSql('items', 'ir', unreadCutoff(before))} AS lvl
-             FROM items INDEXED BY items_source LEFT JOIN item_reads ir ON ir.item_id = items.id
-             WHERE items.source_id IN (${chunk.map(() => '?').join(',')}) AND items.received_at >= ? AND items.received_at < ?
-               AND items.status IN ('inbox', 'archived'))
-       WHERE lvl IS NOT NULL GROUP BY source_id`,
-    )
-      .bind(...chunk, before - SOURCE_DAYS * DAY, before)
-      .all<{ source_id: string; rated: number; full: number | null; skipped: number | null; ni: number | null }>();
-    for (const r of rows.results) out.set(r.source_id, { rated: r.rated, full: r.full ?? 0, skipped: r.skipped ?? 0, notInterested: r.ni ?? 0 });
-  }
-  return out;
-}
-
 /**
  * Sources whose articles you keep pulling out of themes (Keep) or read in full
  * after they were put in a theme, over the last few weeks of catch-ups: offered
@@ -256,11 +228,7 @@ async function sourceSuggestions(env: Env, at: number): Promise<CatchUpSourceSug
     .slice(0, 3);
 }
 
-/** A source you read past the headline this rarely (of 10+ rated) doesn't keep its Likely interesting items out. */
-const HEADLINE_ONLY_FULL = 0.05;
-const HEADLINE_ONLY_RATED = 10;
-/** Read in full this often: always stays out. This often: only Deep takes it in. */
-const SOURCE_FULL_KEEP = 0.4;
+/** A source you read in full this often goes in on Deep only (more often, and it always stays out: habits.ts). */
 const SOURCE_FULL_DEEP = 0.2;
 
 /** Where an item sits on the dial, and why. Exported for tests. */
@@ -269,8 +237,7 @@ export function place(r: Pick<ItemRow, 'followed_at' | 'likely' | 'source_kind' 
   if (r.source_catchup === 'keep') return { level: 0, keep: 'always' };
   if (r.followed_at) return { level: 0, keep: 'followed' };
   // Likely interesting from a source you only ever skim the headlines of (Techmeme) is no likely read.
-  const headlineOnly = !!habit && habit.rated >= HEADLINE_ONLY_RATED && habit.full / habit.rated < HEADLINE_ONLY_FULL;
-  if (r.likely === 1 && !headlineOnly) return { level: 0, keep: 'likely' };
+  if (r.likely === 1 && !headlineOnly(habit)) return { level: 0, keep: 'likely' };
   if (r.source_kind && isSavedPages({ kind: r.source_kind, url: r.source_url })) return { level: 0, keep: 'saved' };
   // Probably skip: taken in even at Light.
   if (r.sponsored === 2) return { level: 1, skip: 'advert' };
@@ -278,7 +245,7 @@ export function place(r: Pick<ItemRow, 'followed_at' | 'likely' | 'source_kind' 
   if (habit && habit.rated >= 5 && habit.notInterested / habit.rated >= 0.3) return { level: 1, skip: 'not_interested' };
   if (habit && habit.rated >= 4) {
     // A source you usually read in full stays out, even on Deep; one you read in full now and then, on Deep only.
-    if (habit.full / habit.rated >= SOURCE_FULL_KEEP) return { level: 0, keep: 'source' };
+    if (oftenReadInFull(habit)) return { level: 0, keep: 'source' };
     if (habit.full / habit.rated >= SOURCE_FULL_DEEP) return { level: 3, keep: 'source' };
     // One you nearly always skip goes even at Light.
     if (habit.rated >= 5 && habit.skipped / habit.rated >= 0.85) return { level: 1 };
@@ -319,9 +286,7 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
     .bind(...arrivedBinds(from), MAX_ITEMS)
     .all<ItemRow>();
   if (rows.results.length === 0) return null;
-  const sourceIds = [...new Set(rows.results.map((r) => r.source_id).filter((s): s is string => !!s))];
-  // Habits come from before the oldest item here, so this pile doesn't count against itself.
-  const habits = await sourceHabits(env, sourceIds, Math.min(...rows.results.map((r) => r.received_at)));
+  const habits = await sourceHabits(env, at);
   const items: CatchUpItem[] = rows.results.map((r) => ({
     id: r.id,
     subject: clip(r.subject || '(no subject)', 200),

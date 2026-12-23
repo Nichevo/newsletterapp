@@ -3,6 +3,8 @@ import type { AskPreset, CatchUpThemeRef, FetchPageStatus, Highlight, ItemBody, 
 import { fileFilterOf, fileTag } from '@newsletterapp/shared';
 import { noteDeleted } from '../deleted';
 import { TagChip } from '../components/TagChip';
+import { ExpiryTag, type ExpiryDone } from '../components/Expiry';
+import { openedFrom } from '../openedFrom';
 import { BringBackLine, BringBackSheet, savedToastText } from '../components/BringBack';
 import { TagEditor } from '../components/TagEditor';
 import { NearLinks, StoryBanner } from '../components/StoryBanner';
@@ -162,6 +164,12 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
     }
   }
 
+  /** After a choice on the Expires tag. Nothing moves you off the page: the tag itself says what happened. */
+  function expiryDone(d: ExpiryDone) {
+    updateItem(d.item);
+    onChanged();
+  }
+
   /** Your say on adverts; the item may move in or out of the Inbox with it. */
   async function setAdvert(advert: boolean) {
     if (!item) return;
@@ -256,6 +264,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
 
       {item && (
         <div className="reader__head">
+          {item.expiry && (item.expiry.kind === 'news' || item.expiry.outcome === 'expired') && <ExpiryTag item={item} onDone={expiryDone} />}
           <h1>{item.subject}</h1>
           {item.kind !== 'ai' && <ReaderBias itemId={item.id} sourceId={item.sourceId} sourceName={item.sourceName ?? item.fromName ?? 'its source'} />}
           {(item.savedAt || item.interestingAt || item.bringBack) && (
@@ -285,6 +294,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
                 Advert?
               </button>
             )}
+            {item.expiry && item.expiry.kind !== 'news' && item.expiry.outcome !== 'expired' && <ExpiryTag item={item} onDone={expiryDone} />}
             {item.toAddress && <span className="chip chip--outline">to {item.toAddress}</span>}
             {item.file && (
               <Link className="chip chip--file" to={`/?kind=${fileFilterOf(item.file.type)}`} title="Show all of this type">
@@ -1111,7 +1121,7 @@ function useReadingTracker(id: string, ready: boolean) {
     maxScroll.current = 0;
     lastActivity.current = Date.now();
     const device = isPhone();
-    api.event(id, { type: 'open', device });
+    api.event(id, { type: 'open', device, place: openedFrom() });
 
     const tick = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;

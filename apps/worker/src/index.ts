@@ -7,6 +7,7 @@ import { runFeedChecks } from './feeds';
 import { buildReviewsIfDue } from './reviews';
 import { buildCatchUpIfDue } from './catchup';
 import { scoreRecentItems } from './scoring';
+import { runExpiry } from './expiry';
 import { recountItemsIfDue } from './counts';
 import { runSecurityChecks } from './security';
 import { runStatusChecks } from './status';
@@ -26,6 +27,8 @@ export default {
   scheduled: async (event, env) => {
     if (event.cron === HOURLY) {
       await scoreRecentItems(env).catch((err: unknown) => console.error('scoring failed', err));
+      // Unread news that has waited its days leaves the inbox (or is only noted, in practice), in the small hours.
+      await runExpiry(env).catch((err: unknown) => console.error('expiring news failed', err));
       await buildReviewsIfDue(env).catch((err: unknown) => console.error('reviews failed', err));
       // Morning catch-up: at its hour, or after a long break with a big pile.
       await buildCatchUpIfDue(env).catch((err: unknown) => console.error('catch-up failed', err));
