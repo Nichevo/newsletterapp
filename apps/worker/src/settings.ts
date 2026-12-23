@@ -116,7 +116,7 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
         .map((f) => ({
           name: str(f?.name, 40),
           view: (['inbox', 'unread', 'saved', 'interesting', 'likely', 'unlikely', 'adverts', 'archived'] as const).find((v) => v === f?.view) ?? 'inbox',
-          sort: (['newest', 'oldest', 'top'] as const).find((v) => v === f?.sort) ?? 'newest',
+          sort: (['newest', 'oldest', 'top', 'key'] as const).find((v) => v === f?.sort) ?? 'newest',
           source: typeof f?.source === 'string' ? f.source.slice(0, 2000) || null : null,
           category: typeof f?.category === 'string' ? str(f.category, 400) || null : null,
           kind: typeof f?.kind === 'string' ? cleanTypes(f.kind) : null,

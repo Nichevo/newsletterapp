@@ -14,6 +14,7 @@ export * from './reviews';
 export * from './catchup';
 export * from './expiry';
 export * from './picks';
+export * from './key';
 export * from './status';
 export * from './follow';
 export * from './doubles';
@@ -24,6 +25,7 @@ import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from './reviews';
 import type { StatusSummary } from './status';
 import type { SourceCatchUp } from './catchup';
 import { DEFAULT_EXPIRY, type ExpiryInfo, type ExpirySettings } from './expiry';
+import type { KeySortMark } from './key';
 import type { HelperLogEvent, ProblemsSummary } from './problems';
 import type { SecuritySummary } from './security';
 
@@ -167,6 +169,8 @@ export interface ItemSummary {
    * the last two days. Missing when the PC hasn't labelled it or there's nothing to say.
    */
   expiry?: ExpiryInfo | null;
+  /** Key sort, first page: which group of the short list it's in, and why. */
+  key?: KeySortMark;
 }
 
 /** A saved or starred article's date to come back (Settings > Reading > Bring back later). */
@@ -482,7 +486,8 @@ export type ItemView = 'inbox' | 'unread' | 'saved' | 'interesting' | 'likely' |
 
 /** Per-source AI switch. "default" follows the setting for the source's kind. */
 export type AiMode = 'default' | 'on' | 'off';
-export type ItemSort = 'newest' | 'oldest' | 'top';
+/** 'key' puts the short list of key articles first, then everything else as 'top'. */
+export type ItemSort = 'newest' | 'oldest' | 'top' | 'key';
 
 /** Narrowing for the Search page; every field optional. */
 export type SearchState = 'unread' | 'read' | 'saved' | 'interesting' | 'archived';

@@ -103,7 +103,7 @@ const VIEW_LABEL: Record<ItemView, string> = {
   archived: 'Archived',
 };
 
-const SORT_LABEL: Record<ItemSort, string> = { newest: 'Newest first', oldest: 'Oldest first', top: 'Top first' };
+const SORT_LABEL: Record<ItemSort, string> = { newest: 'Newest first', oldest: 'Oldest first', top: 'Top first', key: 'Key articles first' };
 
 export function FilterBar({
   filters,
@@ -327,7 +327,15 @@ export function FilterBar({
               <button aria-pressed={filters.sort === 'top'} onClick={() => onChange({ ...filters, sort: 'top' })}>
                 Top
               </button>
+              {(filters.view === 'inbox' || filters.view === 'unread') && (
+                <button aria-pressed={filters.sort === 'key'} onClick={() => onChange({ ...filters, sort: 'key' })}>
+                  Key
+                </button>
+              )}
             </div>
+            {filters.sort === 'key' && (
+              <span className="hint">Key: up to fifteen articles worth opening first (big stories, likely for you, last chance), then the rest in Top order.</span>
+            )}
             {filters.sort === 'top' && (
               <span className="hint">Top: newsletters you usually read, issues with substance, and the freshest first.</span>
             )}
