@@ -215,6 +215,7 @@ export function ItemRow({
         </div>
         <span className="row__title">{item.subject}</span>
         <ExpiresChip item={item} onDone={onExpiry} />
+        {item.key?.why && !nested && <span className="keychip">{item.key.why}</span>}
         {item.story?.followed && !item.readAt && (
           <span className="row__follow" title={item.story.title}>
             Update to a story you follow · {item.story.title}

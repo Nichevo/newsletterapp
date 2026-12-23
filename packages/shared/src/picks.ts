@@ -22,6 +22,7 @@ export const RULE_CHANGES: RuleChange[] = [
   { day: '2026-12-24', pick: 'likely', rule: 1, what: 'The record of Likely interesting starts' },
   { day: '2026-12-24', pick: 'unlikely', rule: 1, what: 'The record of Probably not for you starts' },
   { day: '2026-12-24', pick: 'news', rule: 1, what: 'The PC starts telling news from information' },
+  { day: '2026-12-24', pick: 'key', rule: 1, what: 'The Key sort starts' },
 ];
 
 /** A settings change that alters what gets picked, noted when it happens. */

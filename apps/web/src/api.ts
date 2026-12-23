@@ -295,8 +295,11 @@ export const api = {
     /** The source's lean ("left|centre") and establishment ("pro"). */
     lean?: string | null;
     estab?: string | null;
+    /** Key sort: make a new short list rather than show the one from the last hour. */
+    fresh?: boolean;
   }) => {
     const q = new URLSearchParams({ view: params.view, sort: params.sort });
+    if (params.fresh && params.sort === 'key') q.set('fresh', '1');
     if (params.limit) q.set('limit', String(params.limit));
     if (params.keys) q.set('keys', '1');
     if (params.kind) q.set('kind', params.kind);

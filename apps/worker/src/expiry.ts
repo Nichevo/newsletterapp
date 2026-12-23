@@ -232,6 +232,27 @@ export async function attachExpiry(env: Env, items: ItemSummary[], single = fals
   }
 }
 
+/** Unread news going tonight (`nights` 0) or by tomorrow night (1), closest to what you read first: Likely interesting, then the Top score. */
+export async function leavingSoon(env: Env, nights: 0 | 1, at = now()): Promise<Facts[]> {
+  const settings = await loadSettings(env);
+  const { mode, days } = settings.expiry;
+  if (mode === 'off') return [];
+  const due = await env.DB.prepare('SELECT item_id FROM item_expiry INDEXED BY item_expiry_clock WHERE clock_at IS NOT NULL AND clock_at <= ? LIMIT 500')
+    .bind(nextNight(at, settings.timezone) + nights * DAY + HOUR - days * DAY)
+    .all<{ item_id: string }>();
+  if (!due.results.length) return [];
+  const [facts, habits] = await Promise.all([
+    loadFacts(
+      env,
+      due.results.map((r) => r.item_id),
+    ),
+    sourceHabits(env, at),
+  ]);
+  return [...facts.values()]
+    .filter((f) => f.status === 'inbox' && f.read_at === null && !holdOf(f, f.source_id ? habits.get(f.source_id) : undefined))
+    .sort((a, b) => Number(b.likely === 1) - Number(a.likely === 1) || (b.score ?? 0) - (a.score ?? 0));
+}
+
 // ---------- The nightly pass ----------
 
 const list = (ids: string[]) => ids.map(() => '?').join(',');
@@ -395,23 +416,11 @@ export function registerExpiry(app: App, loadItem: (env: Env, id: string) => Pro
 
   app.get('/api/expiry/tonight', async (c) => {
     const settings = await loadSettings(c.env);
-    const { mode, days, headsUp } = settings.expiry;
+    const { mode, headsUp } = settings.expiry;
     const none: ExpiringTonight = { count: 0, practice: mode === 'practice', top: [] };
     if (mode === 'off' || !headsUp) return c.json(none);
-    const due = await c.env.DB.prepare('SELECT item_id FROM item_expiry INDEXED BY item_expiry_clock WHERE clock_at IS NOT NULL AND clock_at <= ? LIMIT 500')
-      .bind(nextNight(now(), settings.timezone) - days * DAY)
-      .all<{ item_id: string }>();
-    if (!due.results.length) return c.json(none);
-    const [facts, habits] = await Promise.all([
-      loadFacts(
-        c.env,
-        due.results.map((r) => r.item_id),
-      ),
-      sourceHabits(c.env),
-    ]);
-    const leaving = [...facts.values()].filter((f) => f.status === 'inbox' && f.read_at === null && !holdOf(f, f.source_id ? habits.get(f.source_id) : undefined));
-    // Closest to what you read first: Likely interesting, then the Top score.
-    leaving.sort((a, b) => Number(b.likely === 1) - Number(a.likely === 1) || (b.score ?? 0) - (a.score ?? 0));
+    const leaving = await leavingSoon(c.env, 0);
+    if (!leaving.length) return c.json(none);
     const ids = leaving.slice(0, 5).map((f) => f.id);
     const items = await loadItems(c.env, ids);
     const byId = new Map(items.map((i) => [i.id, i]));

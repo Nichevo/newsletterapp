@@ -1,6 +1,6 @@
 import { SavedTabs } from './Highlights';
-import type { CatchUpBanner, ItemListResponse, ItemSummary, ItemView, Me, SavedFilter, Source } from '@newsletterapp/shared';
-import { FILE_FILTERS, KEY_KINDS } from '@newsletterapp/shared';
+import type { CatchUpBanner, ItemListResponse, KeyGroup, ItemSummary, ItemView, Me, SavedFilter, Source } from '@newsletterapp/shared';
+import { FILE_FILTERS, KEY_GROUPS, KEY_KINDS } from '@newsletterapp/shared';
 import { useGlanceTracker } from '../glance';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -41,7 +41,7 @@ function loadFilters(mode: Mode): Filters {
     if (!saved) return fallback;
     return {
       view: mode !== 'inbox' ? mode : VIEWS.includes(saved.view as ItemView) ? (saved.view as ItemView) : fallback.view,
-      sort: saved.sort === 'oldest' || saved.sort === 'top' ? saved.sort : 'newest',
+      sort: saved.sort === 'oldest' || saved.sort === 'top' || (saved.sort === 'key' && mode === 'inbox') ? saved.sort : 'newest',
       source: typeof saved.source === 'string' ? saved.source : null,
       category: typeof saved.category === 'string' ? saved.category : null,
       kind: typeof saved.kind === 'string' ? saved.kind : null,
@@ -167,7 +167,7 @@ export function InboxPage({
   // Only the latest request may fill the list: a slow answer for the filters you just left is dropped.
   const loadSeq = useRef(0);
   const load = useCallback(
-    async (append: boolean) => {
+    async (append: boolean, fresh = false) => {
       const seq = ++loadSeq.current;
       setLoading(true);
       setError(null);
@@ -175,11 +175,12 @@ export function InboxPage({
         const res = await api.listItems({
           ...filters,
           cursor: append ? cursor : null,
+          fresh,
           keys: wantKeys || trial !== 'list',
           limit: trial !== 'list' ? TRIAL_PAGE : undefined,
         });
         if (seq !== loadSeq.current) return;
-        setItems((prev) => (append ? [...prev, ...res.items] : res.items));
+        setItems((prev) => (append ? [...prev, ...res.items.filter((i) => !prev.some((p) => p.id === i.id))] : res.items));
         setCursor(res.nextCursor);
         if (!append) setListCounts(res.counts ?? null);
         if (!append && filters.category && res.categorySources) setCatSources({ category: filters.category, ids: res.categorySources });
@@ -241,7 +242,8 @@ export function InboxPage({
   }, [filters.view, filters.sort, trial]);
 
   function patch(updated: ItemSummary) {
-    setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    // An answer to an action doesn't say where the row stood in the Key sort: it stays put.
+    setItems((prev) => prev.map((i) => (i.id === updated.id ? { ...updated, key: i.key } : i)));
   }
 
   function remove(id: string) {
@@ -347,6 +349,7 @@ export function InboxPage({
   // The same news from several sources shows as one row: the first one in the list leads.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const rows = useMemo(() => groupSameNews(items, me.groupSameNews), [items, me.groupSameNews]);
+  const keyUnread = items.filter((i) => i.key && !i.readAt).length;
 
   /** Marks a whole same-news group read, with Undo. */
   function markGroupRead(group: ItemSummary[]) {
@@ -519,7 +522,7 @@ export function InboxPage({
             </button>
           )}
           <DensityToggle />
-          <button className="iconbtn" aria-label="Refresh" onClick={() => void load(false)}>
+          <button className="iconbtn" aria-label="Refresh" onClick={() => void load(false, true)}>
             <IconRefresh />
           </button>
           {mode === 'inbox' && <AlertsButton status={counts.status} problems={counts.problems} security={counts.security} />}
@@ -659,7 +662,7 @@ export function InboxPage({
       {trial !== 'list' && items.length > 0 && <TrialViews view={trial} items={items} actions={trialActions} />}
 
       <div className="list" hidden={trial !== 'list'}>
-        {trial === 'list' && rows.map(({ item, others }) => {
+        {trial === 'list' && rows.map(({ item, others }, at) => {
           const row = (i: ItemSummary, nested = false, group?: RowGroup) => (
             <ItemRow
               key={i.id}
@@ -679,10 +682,25 @@ export function InboxPage({
               }
             />
           );
-          if (others.length === 0) return row(item);
+          // The Key sort's short list comes in groups, and says where it ends.
+          const before = rows[at - 1]?.item.key;
+          const heading =
+            item.key && item.key.group !== before?.group ? (
+              <KeyHeading group={item.key.group} />
+            ) : filters.sort === 'key' && !item.key && (at === 0 || before) ? (
+              <KeyEnd found={at > 0} rest={Math.max(0, (listCounts ?? counts).unread - keyUnread)} />
+            ) : null;
+          if (others.length === 0)
+            return (
+              <Fragment key={item.id}>
+                {heading}
+                {row(item)}
+              </Fragment>
+            );
           const open = expanded.has(item.id);
           return (
             <Fragment key={item.id}>
+              {heading}
               {row(item, false, {
                 others,
                 expanded: open,
@@ -789,6 +807,26 @@ export function InboxPage({
         </div>
       )}
     </div>
+  );
+}
+
+function KeyHeading({ group }: { group: KeyGroup }) {
+  const { title, sub } = KEY_GROUPS[group];
+  return (
+    <div className="keyhead">
+      <h2>{title}</h2>
+      <span>{sub}</span>
+    </div>
+  );
+}
+
+/** Where the Key sort's short list stops, so there's a point to stop at. */
+function KeyEnd({ found, rest }: { found: boolean; rest: number }) {
+  return (
+    <p className="keyend">
+      <strong>{found ? 'That’s the key articles.' : 'Nothing stands out right now.'}</strong>{' '}
+      {rest > 0 ? `The other ${rest} unread ${rest === 1 ? 'is' : 'are'} below, in Top order. No need to read them all.` : 'Everything else is below, in Top order.'}
+    </p>
   );
 }
 

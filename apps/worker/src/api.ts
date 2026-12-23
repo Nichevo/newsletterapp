@@ -63,6 +63,7 @@ import { registerKeyStats } from './keystats';
 import { registerReviews } from './reviews';
 import { registerCatchUp } from './catchup';
 import { attachExpiry, expirySettingsChanged, registerExpiry } from './expiry';
+import { keyArticles } from './key';
 import { noteRuleChanges } from './picks';
 import { registerFollow } from './follow';
 import { registerStories, toStoryInfo } from './stories';
@@ -306,7 +307,9 @@ function categoryWhere(value: string, binds: unknown[]): string[] {
 
 app.get('/api/items', async (c) => {
   const view = (c.req.query('view') ?? 'inbox') as ItemView;
-  const sort = (c.req.query('sort') ?? 'newest') as ItemSort;
+  const asked = (c.req.query('sort') ?? 'newest') as ItemSort;
+  // Key: the short list first (key.ts), then everything else in Top order. Other lists just get Top.
+  const sort = asked === 'key' ? 'top' : asked;
   const sourceId = c.req.query('source');
   const category = c.req.query('category');
   const kind = c.req.query('kind');
@@ -339,6 +342,19 @@ app.get('/api/items', async (c) => {
       ? `SELECT DISTINCT items.source_id AS id FROM items LEFT JOIN sources ON sources.id = items.source_id
          WHERE ${where.join(' AND ')} AND items.source_id IS NOT NULL LIMIT 500`
       : null;
+  // The short list goes by the same filters. Its articles are left out of the pages after it.
+  const picks = asked === 'key' && (view === 'inbox' || view === 'unread') ? await keyArticles(c.env, !cursor && c.req.query('fresh') === '1') : [];
+  const pickRows =
+    picks.length && !cursor
+      ? (
+          // Looked up one by one from the list, never by walking the inbox for them.
+          await c.env.DB.prepare(
+            `${ITEM_SELECT.replace('FROM items LEFT JOIN', 'FROM json_each(?) AS picked CROSS JOIN items LEFT JOIN')} WHERE items.id = picked.value AND ${where.join(' AND ')}`,
+          )
+            .bind(JSON.stringify(picks.map((p) => p.id)), ...binds)
+            .all<ItemSelectRow>()
+        ).results
+      : [];
   // Cursors are "<received_at>:<id>", or "<score>:<received_at>:<id>" for the Top sort.
   if (cursor) {
     const parts = cursor.split(':');
@@ -377,10 +393,17 @@ app.get('/api/items', async (c) => {
 
   const page = rows.results.slice(0, limit);
   const last = page[page.length - 1];
-  const summaries = page.map((r) => toItemSummary(r, settings.aiByKind, settings.aiOffCategories));
+  const picked = new Map(picks.map((p) => [p.id, p]));
+  const pickOrder = new Map(picks.map((p, i) => [p.id, i]));
+  const shown = [...pickRows.sort((a, b) => pickOrder.get(a.id)! - pickOrder.get(b.id)!), ...page.filter((r) => !picked.has(r.id))];
+  const summaries = shown.map((r) => toItemSummary(r, settings.aiByKind, settings.aiOffCategories));
+  for (const s of summaries) {
+    const p = picked.get(s.id);
+    if (p) s.key = { group: p.group, why: p.why };
+  }
   // Key sentences under the rows (inbox switch): one read per article that has them.
   if (c.req.query('keys') === '1') {
-    const done = page.filter((r) => r.ks_status === 'done').map((r) => r.id);
+    const done = shown.filter((r) => r.ks_status === 'done').map((r) => r.id);
     if (done.length && (await loadKeySettings(c.env)).enabled) {
       // In parts: the trial views ask for 150 rows at once.
       const parts = await Promise.all(
