@@ -1,6 +1,7 @@
 import type {
   CatchUp,
   CatchUpBanner,
+  CatchUpFirst,
   CatchUpItem,
   CatchUpJob,
   CatchUpJobItem,
@@ -13,7 +14,7 @@ import type {
   CatchUpTheme,
   CatchUpThemeRef,
 } from '@newsletterapp/shared';
-import { CATCH_UP_SOURCE_DAYS, CATCH_UP_SOURCE_MIN, THEME_TAG_DAYS, THEME_TAG_MORNINGS, tagKey } from '@newsletterapp/shared';
+import { CATCH_UP_FIRST, CATCH_UP_SOURCE_DAYS, CATCH_UP_SOURCE_MIN, THEME_TAG_DAYS, THEME_TAG_MORNINGS, tagKey } from '@newsletterapp/shared';
 import type { Hono } from 'hono';
 import { deviceOf, markRead } from './api';
 import { isSavedPages, parseList, storyTitle } from './db';
@@ -22,7 +23,9 @@ import { headlineOnly, oftenReadInFull, sourceHabits, type SourceHabit } from '.
 import { localHour } from './digest';
 import type { AppVariables, Env } from './env';
 import { newId, now } from './ids';
+import { rankKey } from './key';
 import { addTagToItems } from './my-tags';
+import { pickStatements } from './picks';
 import { loadSettings } from './settings';
 
 // Morning catch-up: a start-of-day review of what came in since the last
@@ -71,6 +74,8 @@ interface Pack {
   fallback: CatchUpTheme[];
   /** Pulled out of their theme with Keep. */
   kept?: string[];
+  /** Worth reading first (shown at the top until read or skipped). */
+  first?: CatchUpFirst[];
   /** Sources to offer as "always keep in inbox" (worked out when it was built). */
   sourceSuggestions?: CatchUpSourceSuggestion[];
 }
@@ -168,7 +173,10 @@ interface ItemRow {
   story_title: string | null;
   story_tags: string | null;
   followed_at: number | null;
+  story_sources: number | null;
+  story_last_at: number | null;
   likely: number | null;
+  score: number | null;
   sponsored: number | null;
   tags: string | null;
 }
@@ -276,7 +284,7 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
     `SELECT items.id, items.subject, items.source_id, sources.name AS source_name, sources.kind AS source_kind, sources.url AS source_url, sources.catchup AS source_catchup,
             items.received_at, items.summary, items.preheader, COALESCE(items.category, sources.category) AS category,
             items.story_id, stories.title AS story_title, stories.tags AS story_tags, stories.followed_at,
-            items.likely, items.sponsored, items.tags
+            stories.sources AS story_sources, stories.last_at AS story_last_at, items.score, items.likely, items.sponsored, items.tags
      FROM items INDEXED BY items_status_received
        LEFT JOIN sources ON sources.id = items.source_id
        LEFT JOIN stories ON stories.id = items.story_id
@@ -299,8 +307,27 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
     storyTitle: r.story_id ? storyTitle({ title: r.story_title, tags: r.story_tags }) : null,
     ...place(r, r.source_id ? habits.get(r.source_id) : undefined),
   }));
-  const pack: Pack = { items, fallback: byCategory(items), sourceSuggestions: await sourceSuggestions(env, at) };
+  const first = await rankKey(
+    env,
+    rows.results.filter((r) => r.likely !== -1 && r.sponsored !== 2),
+    habits,
+    at,
+    CATCH_UP_FIRST,
+  );
+  const pack: Pack = {
+    items,
+    fallback: byCategory(items),
+    first: first.map(({ id, why }) => ({ id, why })),
+    sourceSuggestions: await sourceSuggestions(env, at),
+  };
   const id = newId();
+  const picked = pickStatements(
+    env,
+    'catchup',
+    first.map((p) => ({ id: p.id, why: p.because })),
+    at,
+  );
+  if (picked.length) await env.DB.batch(picked);
   await env.DB.prepare(
     `INSERT INTO catchups (id, built_at, from_at, to_at, pack, written, status, attempts, cleared, not_interested)
      VALUES (?, ?, ?, ?, ?, NULL, 'waiting', 0, 0, 0)`,
@@ -353,12 +380,20 @@ async function loadCatchUp(env: Env, id: string, settings?: CatchUpSettings): Pr
   const written = parse<Written>(row.written, {});
   const ids = pack.items.map((i) => i.id);
   const still = new Set<string>();
+  const infoIds: string[] = [];
   for (let i = 0; i < ids.length; i += 90) {
     const chunk = ids.slice(i, i + 90);
-    const r = await env.DB.prepare(`SELECT id FROM items WHERE id IN (${chunk.map(() => '?').join(',')}) AND status = 'inbox' AND read_at IS NULL`)
+    // With the label as it is now: the PC's may have come after this was built, or you may have changed it.
+    const r = await env.DB.prepare(
+      `SELECT items.id, COALESCE(e.you, e.kind) AS kind FROM items LEFT JOIN item_expiry e ON e.item_id = items.id
+       WHERE items.id IN (${chunk.map(() => '?').join(',')}) AND +items.status = 'inbox' AND items.read_at IS NULL`,
+    )
       .bind(...chunk)
-      .all<{ id: string }>();
-    for (const x of r.results) still.add(x.id);
+      .all<{ id: string; kind: string | null }>();
+    for (const x of r.results) {
+      still.add(x.id);
+      if (x.kind === 'information' || x.kind === 'keep') infoIds.push(x.id);
+    }
   }
   return {
     id: row.id,
@@ -374,6 +409,8 @@ async function loadCatchUp(env: Env, id: string, settings?: CatchUpSettings): Pr
     doneAt: row.done_at,
     goneIds: ids.filter((x) => !still.has(x)),
     keptIds: pack.kept ?? [],
+    first: pack.first ?? [],
+    infoIds,
     cleared: row.cleared,
     notInterested: row.not_interested,
     startLevel: c.startLevel,
@@ -687,6 +724,17 @@ export function registerCatchUp(app: App) {
     pack.kept = [...kept];
     await c.env.DB.prepare('UPDATE catchups SET pack = ? WHERE id = ?').bind(JSON.stringify(pack), row.id).run();
     return c.json({ keptIds: pack.kept });
+  });
+
+  /** Skip on one picked out at the top: it goes back to its theme, where Clear takes it. */
+  app.post('/api/catchup/:id/skip-first', async (c) => {
+    const row = await rowOf(c.env, c.req.param('id'));
+    if (!row) return c.json({ error: 'not found' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { itemId?: unknown };
+    const pack = parse<Pack>(row.pack, { items: [], fallback: [] });
+    const first = (pack.first ?? []).filter((f) => f.id !== body.itemId);
+    if (first.length !== (pack.first ?? []).length) await c.env.DB.prepare('UPDATE catchups SET pack = ? WHERE id = ?').bind(JSON.stringify({ ...pack, first }), row.id).run();
+    return c.json({ first });
   });
 
   /** Undo: puts back items this catch-up cleared (only those it marked read). */

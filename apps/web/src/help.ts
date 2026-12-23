@@ -127,6 +127,7 @@ export const HELP = {
   catchUp: h('Morning catch-up', [
     'A start-of-day review of what came in since the last catch-up you finished, for the items you would only skim. It shows in Review > Day, with a banner at the top of the inbox.',
     'Items you are likely to read stay in the inbox and show greyed: stories you follow, Likely interesting (except from sources you only ever skim the headlines of), saved pages, sources you often read in full, and sources you set to Always keep in my inbox. The rest is grouped into themes your PC makes, falling back to your categories, with a short overview. Clear marks a whole theme read, with Undo. Tap Keep on an article first to pull it out: Clear skips it and it stays unread in your inbox.',
+    'A few articles worth reading first come at the top: big stories, and ones close to what you read. Clear leaves those, and anything your PC labelled information rather than news, since that should still be worth reading in a month. Clear too on a theme takes its information articles as well.',
     'Items cleared here count as skipped, not read, in Source value and your reading statistics.',
   ]),
   catchUpWhen: h('When it is built', [
