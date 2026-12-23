@@ -6706,3 +6706,10 @@ a.chip { text-decoration: none; }
 .exstays li:first-child {
   border-top: none;
 }
+
+/* "Summary is all" in the trial views: a small chip that sits in a meta line. */
+.tv-sumall {
+  font-size: 10px;
+  padding: 0 6px;
+  vertical-align: middle;
+}

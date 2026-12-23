@@ -3,9 +3,10 @@ import type { EmbedJob, EmbedResult, HelperHeartbeat, LikelyState } from '@newsl
 import { readJson, writeJson } from './ai';
 import { parseList } from './db';
 import { levelSql } from './depth';
-import { pickStatements, unpickStatements } from './picks';
 import type { AppVariables, Env } from './env';
+import { headlineOnly, sourceHabits } from './habits';
 import { now } from './ids';
+import { pickStatements, unpickStatements } from './picks';
 import { assignStories } from './stories';
 import { loadSettings } from './settings';
 
@@ -40,6 +41,40 @@ const TEXT_CHARS = 2000;
 const READ_FULL_DAYS = 60;
 const READ_FULL_MAX = 500;
 const READ_FULL_CACHE_MS = 6 * 3_600_000;
+
+/** Flags the PC still rescores: as far back as the helper looks (its RECENT_MS). Older flags just stay. */
+const LIKELY_RECENT_DAYS = 30;
+
+const HEADLINE_ONLY_CHECK_MS = 6 * 3_600_000;
+
+/**
+ * Sources you only read by headline (Techmeme-style; habits.ts, the same rule as the
+ * catch-up and expiring news). Their articles aren't flagged Likely interesting, because
+ * close in topic to what you read isn't the same as "you'll open this one". Every few
+ * hours this also takes the flag off those sources' unread articles (the read ones keep
+ * it, so the flag's track record stays honest).
+ */
+async function headlineOnlySources(env: Env): Promise<string[]> {
+  const t = now();
+  const ids = [...(await sourceHabits(env, t))]
+    .filter(([, h]) => headlineOnly(h))
+    .map(([id]) => id)
+    .slice(0, 50);
+  const last = await readJson<{ at: number }>(env, 'likely_headline_only');
+  if (last && t - last.at < HEADLINE_ONLY_CHECK_MS) return ids;
+  await writeJson(env, 'likely_headline_only', { at: t });
+  if (ids.length) {
+    const cleared = await env.DB.prepare(
+      `UPDATE items INDEXED BY items_likely SET likely = NULL
+        WHERE likely = 1 AND received_at >= ? AND read_at IS NULL AND source_id IN (${ids.map(() => '?').join(',')}) RETURNING id`,
+    )
+      .bind(t - LIKELY_RECENT_DAYS * 86_400_000, ...ids)
+      .all<{ id: string }>();
+    const stmts = unpickStatements(env, 'likely', cleared.results.map((r) => r.id), t);
+    if (stmts.length) await env.DB.batch(stmts);
+  }
+  return ids;
+}
 
 /**
  * Articles you read in full lately (not starred: those come as stars), newest
@@ -186,9 +221,14 @@ export function registerEmbed(app: App) {
     const settings = await loadSettings(c.env);
     const [stars, likely, notInterested, unlikely] = await c.env.DB.batch([
       c.env.DB.prepare('SELECT id FROM items WHERE interesting_at IS NOT NULL ORDER BY interesting_at DESC LIMIT 500'),
-      c.env.DB.prepare('SELECT id FROM items WHERE likely = 1 ORDER BY received_at DESC LIMIT 2000'),
+      // Only flags recent enough for the PC to rescore, so this read doesn't grow now that flags stay after reading.
+      c.env.DB.prepare('SELECT id FROM items INDEXED BY items_likely WHERE likely = 1 AND received_at >= ? ORDER BY received_at DESC LIMIT 2000').bind(
+        now() - LIKELY_RECENT_DAYS * 86_400_000,
+      ),
       c.env.DB.prepare("SELECT id, story_id FROM items INDEXED BY items_not_interested WHERE read_via = 'not_interested' ORDER BY read_at DESC LIMIT 500"),
-      c.env.DB.prepare('SELECT id FROM items INDEXED BY items_unlikely WHERE likely = -1 ORDER BY received_at DESC LIMIT 2000'),
+      c.env.DB.prepare('SELECT id FROM items INDEXED BY items_unlikely WHERE likely = -1 AND received_at >= ? ORDER BY received_at DESC LIMIT 2000').bind(
+        now() - LIKELY_RECENT_DAYS * 86_400_000,
+      ),
     ]);
     const ids = (r: D1Result | undefined) => ((r?.results ?? []) as { id: string }[]).map((x) => x.id);
     // One news story you keep marking Not interested counts as one mark, so a long saga doesn't drown out the rest.
@@ -217,7 +257,26 @@ export function registerEmbed(app: App) {
     const input = (await c.req.json().catch(() => null)) as { set?: string[]; unset?: string[]; flag?: number } | null;
     // flag -1 = "Probably not for you"; anything else is Likely interesting (older helpers send no flag).
     const flag = input?.flag === -1 ? -1 : 1;
-    const set = (Array.isArray(input?.set) ? input.set : []).filter((x) => typeof x === 'string').slice(0, 500);
+    let set = (Array.isArray(input?.set) ? input.set : []).filter((x) => typeof x === 'string').slice(0, 500);
+    // Not Likely interesting from sources you only read by headline: refused, and the PC stops offering them.
+    const refused: string[] = [];
+    if (flag === 1 && set.length) {
+      const sources = await headlineOnlySources(c.env);
+      if (sources.length) {
+        for (let i = 0; i < set.length; i += 40) {
+          const chunk = set.slice(i, i + 40);
+          // +source_id: look the few ids up by key, not by walking a big source.
+          const rows = await c.env.DB.prepare(
+            `SELECT id FROM items WHERE id IN (${chunk.map(() => '?').join(',')}) AND +source_id IN (${sources.map(() => '?').join(',')})`,
+          )
+            .bind(...chunk, ...sources)
+            .all<{ id: string }>();
+          for (const r of rows.results) refused.push(r.id);
+        }
+        const no = new Set(refused);
+        set = set.filter((id) => !no.has(id));
+      }
+    }
     const unset = (Array.isArray(input?.unset) ? input.unset : []).filter((x) => typeof x === 'string').slice(0, 2000);
     const stmts = [
       // Likely interesting wins over Probably not for you; an "unset" only clears its own kind.
@@ -232,6 +291,6 @@ export function registerEmbed(app: App) {
       ...unpickStatements(c.env, flag === 1 ? 'likely' : 'unlikely', unset),
     ];
     for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
-    return c.json({ ok: true });
+    return c.json({ ok: true, refused });
   });
 }
