@@ -147,6 +147,16 @@ function storyGroups(items: ItemSummary[]): { stories: Story[]; loose: Story[] }
   return { stories: stories.sort((a, b) => rank(b) - rank(a)), loose: [...cats.values()].sort((a, b) => rank(b) - rank(a)) };
 }
 
+/** The article is barely longer than its AI summary: the summary is all there is. */
+function SumAll({ item }: { item: ItemSummary }) {
+  if (!item.summaryIsAll) return null;
+  return (
+    <span className="chip chip--outline chip--sumall tv-sumall" title="The article is barely longer than its AI summary, so opening it adds little. Reading the summary counts as reading it in full.">
+      Summary is all
+    </span>
+  );
+}
+
 function Score({ item }: { item: ItemSummary }) {
   const b = band(item);
   return (
@@ -212,6 +222,7 @@ function Peek({ item, actions, onClose }: { item: ItemSummary | null; actions: T
         <span>
           {source(item)} · {minutes(item)} min
         </span>
+        <SumAll item={item} />
         <Score item={item} />
         {onClose && (
           <button className="tv-peek__close" onClick={onClose} aria-label="Close">
@@ -494,7 +505,7 @@ function LinesView({ items, actions }: { items: ItemSummary[]; actions: TrialAct
                       aria-expanded={isOpen}
                     >
                       <span className="tv-stop__meta">
-                        {source(i)} · {minutes(i)} min <Score item={i} />
+                        {source(i)} · {minutes(i)} min <SumAll item={i} /> <Score item={i} />
                       </span>
                       <span className="tv-stop__title">{i.subject}</span>
                       {(b !== 'skip' || isOpen) && aiLine(i) && <span className="tv-stop__ai">{isOpen ? aiLine(i) : firstSentence(aiLine(i))}</span>}
@@ -528,7 +539,7 @@ function Headline({ item, actions, size }: { item: ItemSummary; actions: TrialAc
   return (
     <div className={`tv-fp__head tv-fp__head--${size}${item.readAt ? ' tv-done' : ''}`}>
       <span className="tv-fp__meta">
-        {source(item)} · {minutes(item)} min · <Score item={item} />
+        {source(item)} · {minutes(item)} min · <SumAll item={item} /> <Score item={item} />
       </span>
       <Link to={`/item/${item.id}`} className="tv-fp__title">
         {item.subject}
@@ -849,7 +860,7 @@ function WallView({ items, actions }: { items: ItemSummary[]; actions: TrialActi
                   >
                     <button className="tv-tile__body" {...peek.bind(i)}>
                       <span className="tv-tile__meta">
-                        {source(i)} · {minutes(i)} min · {interest(i)}
+                        {source(i)} · {minutes(i)} min · {interest(i)} <SumAll item={i} />
                       </span>
                       <span className="tv-tile__title">{i.subject}</span>
                       {(b === 'read' || b === 'summary') && aiLine(i) && <span className="tv-tile__ai">{firstSentence(aiLine(i))}</span>}

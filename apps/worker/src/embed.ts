@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import type { EmbedJob, EmbedResult, HelperHeartbeat, LikelyState } from '@newsletterapp/shared';
+import { DEPTH_UNREAD_DAYS, type EmbedJob, type EmbedResult, type HelperHeartbeat, type LikelyState } from '@newsletterapp/shared';
 import { readJson, writeJson } from './ai';
 import { parseList } from './db';
 import { levelSql } from './depth';
@@ -39,6 +39,54 @@ const TEXT_CHARS = 2000;
 const READ_FULL_DAYS = 60;
 const READ_FULL_MAX = 500;
 const READ_FULL_CACHE_MS = 6 * 3_600_000;
+
+/** Flags the PC still rescores: as far back as the helper looks (its RECENT_MS). Older flags just stay. */
+const LIKELY_RECENT_DAYS = 30;
+
+/**
+ * Sources you only read by headline (Techmeme-style): 10+ articles rated in the last
+ * 21 days and under 5% of them read in full. Same rule as the catch-up's "headline
+ * only" (catchup.ts). Their articles aren't flagged Likely interesting, because
+ * close in topic to what you read isn't the same as "you'll open this one".
+ */
+const HEADLINE_ONLY_DAYS = 21;
+const HEADLINE_ONLY_RATED = 10;
+const HEADLINE_ONLY_FULL = 0.05;
+const HEADLINE_ONLY_CACHE_MS = 6 * 3_600_000;
+
+/**
+ * One grouped read of three weeks of items, cached 6 hours. When it's worked out
+ * afresh it also takes Likely interesting off those sources' unread articles (the
+ * read ones keep it, so the flag's track record stays honest).
+ */
+async function headlineOnlySources(env: Env): Promise<string[]> {
+  const cached = await readJson<{ at: number; ids: string[] }>(env, 'likely_headline_only');
+  if (cached && now() - cached.at < HEADLINE_ONLY_CACHE_MS) return cached.ids;
+  const t = now();
+  const rows = await env.DB.prepare(
+    `SELECT source_id, COUNT(*) AS rated, SUM(lvl >= 4) AS full_reads
+       FROM (SELECT items.source_id, ${levelSql('items', 'ir', t - DEPTH_UNREAD_DAYS * 86_400_000)} AS lvl
+             FROM items INDEXED BY items_status_received LEFT JOIN item_reads ir ON ir.item_id = items.id
+             WHERE items.status IN ('inbox', 'archived') AND items.received_at >= ? AND items.source_id IS NOT NULL)
+     WHERE lvl IS NOT NULL GROUP BY source_id`,
+  )
+    .bind(t - HEADLINE_ONLY_DAYS * 86_400_000)
+    .all<{ source_id: string; rated: number; full_reads: number | null }>();
+  const ids = rows.results
+    .filter((r) => r.rated >= HEADLINE_ONLY_RATED && (r.full_reads ?? 0) / r.rated < HEADLINE_ONLY_FULL)
+    .map((r) => r.source_id)
+    .slice(0, 50);
+  await writeJson(env, 'likely_headline_only', { at: t, ids });
+  if (ids.length) {
+    await env.DB.prepare(
+      `UPDATE items INDEXED BY items_likely SET likely = NULL
+        WHERE likely = 1 AND received_at >= ? AND read_at IS NULL AND source_id IN (${ids.map(() => '?').join(',')})`,
+    )
+      .bind(t - LIKELY_RECENT_DAYS * 86_400_000, ...ids)
+      .run();
+  }
+  return ids;
+}
 
 /**
  * Articles you read in full lately (not starred: those come as stars), newest
@@ -185,9 +233,14 @@ export function registerEmbed(app: App) {
     const settings = await loadSettings(c.env);
     const [stars, likely, notInterested, unlikely] = await c.env.DB.batch([
       c.env.DB.prepare('SELECT id FROM items WHERE interesting_at IS NOT NULL ORDER BY interesting_at DESC LIMIT 500'),
-      c.env.DB.prepare('SELECT id FROM items WHERE likely = 1 ORDER BY received_at DESC LIMIT 2000'),
+      // Only flags recent enough for the PC to rescore, so this read doesn't grow now that flags stay after reading.
+      c.env.DB.prepare('SELECT id FROM items INDEXED BY items_likely WHERE likely = 1 AND received_at >= ? ORDER BY received_at DESC LIMIT 2000').bind(
+        now() - LIKELY_RECENT_DAYS * 86_400_000,
+      ),
       c.env.DB.prepare("SELECT id, story_id FROM items INDEXED BY items_not_interested WHERE read_via = 'not_interested' ORDER BY read_at DESC LIMIT 500"),
-      c.env.DB.prepare('SELECT id FROM items INDEXED BY items_unlikely WHERE likely = -1 ORDER BY received_at DESC LIMIT 2000'),
+      c.env.DB.prepare('SELECT id FROM items INDEXED BY items_unlikely WHERE likely = -1 AND received_at >= ? ORDER BY received_at DESC LIMIT 2000').bind(
+        now() - LIKELY_RECENT_DAYS * 86_400_000,
+      ),
     ]);
     const ids = (r: D1Result | undefined) => ((r?.results ?? []) as { id: string }[]).map((x) => x.id);
     // One news story you keep marking Not interested counts as one mark, so a long saga doesn't drown out the rest.
@@ -216,7 +269,26 @@ export function registerEmbed(app: App) {
     const input = (await c.req.json().catch(() => null)) as { set?: string[]; unset?: string[]; flag?: number } | null;
     // flag -1 = "Probably not for you"; anything else is Likely interesting (older helpers send no flag).
     const flag = input?.flag === -1 ? -1 : 1;
-    const set = (Array.isArray(input?.set) ? input.set : []).filter((x) => typeof x === 'string').slice(0, 500);
+    let set = (Array.isArray(input?.set) ? input.set : []).filter((x) => typeof x === 'string').slice(0, 500);
+    // Not Likely interesting from sources you only read by headline: refused, and the PC stops offering them.
+    const refused: string[] = [];
+    if (flag === 1 && set.length) {
+      const sources = await headlineOnlySources(c.env);
+      if (sources.length) {
+        for (let i = 0; i < set.length; i += 40) {
+          const chunk = set.slice(i, i + 40);
+          // +source_id: look the few ids up by key, not by walking a big source.
+          const rows = await c.env.DB.prepare(
+            `SELECT id FROM items WHERE id IN (${chunk.map(() => '?').join(',')}) AND +source_id IN (${sources.map(() => '?').join(',')})`,
+          )
+            .bind(...chunk, ...sources)
+            .all<{ id: string }>();
+          for (const r of rows.results) refused.push(r.id);
+        }
+        const no = new Set(refused);
+        set = set.filter((id) => !no.has(id));
+      }
+    }
     const unset = (Array.isArray(input?.unset) ? input.unset : []).filter((x) => typeof x === 'string').slice(0, 2000);
     const stmts = [
       // Likely interesting wins over Probably not for you; an "unset" only clears its own kind.
@@ -228,6 +300,6 @@ export function registerEmbed(app: App) {
       ...unset.map((id) => c.env.DB.prepare('UPDATE items SET likely = NULL WHERE id = ?1 AND likely = ?2').bind(id, flag)),
     ];
     for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
-    return c.json({ ok: true });
+    return c.json({ ok: true, refused });
   });
 }
