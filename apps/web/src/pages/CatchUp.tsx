@@ -1,6 +1,6 @@
 import { CATCH_UP_LEVELS, type AppSettings, type CatchUp, type CatchUpItem, type CatchUpLevel, type CatchUpListItem } from '@newsletterapp/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { shortTime } from '../format';
 import { setOpenedFrom } from '../openedFrom';
@@ -61,6 +61,37 @@ function KeptList({ items, mine, info }: { items: CatchUpItem[]; mine: Set<strin
   );
 }
 
+/**
+ * The page is drawn afresh whenever you come back to it: back from an article, the app
+ * reloading onto a new version when it comes back to the screen, or reconnecting. What you
+ * had open (See all, Show them), the dial and where you were are kept for this tab so it
+ * comes back as you left it. The last answer is kept too, so it shows at once, not Loading.
+ */
+interface PlaceKept {
+  open: string[];
+  level: CatchUpLevel | null;
+  y: number;
+}
+const placeKey = (id: string) => `catchup:place:${id}`;
+function readPlace(id: string): PlaceKept | null {
+  try {
+    const raw = sessionStorage.getItem(placeKey(id));
+    const p = raw ? (JSON.parse(raw) as Partial<PlaceKept>) : null;
+    if (!p || !Array.isArray(p.open)) return null;
+    return { open: p.open.filter((x): x is string => typeof x === 'string'), level: (p.level ?? null) as CatchUpLevel | null, y: Number(p.y) || 0 };
+  } catch {
+    return null;
+  }
+}
+function keepPlace(id: string, place: PlaceKept) {
+  try {
+    sessionStorage.setItem(placeKey(id), JSON.stringify(place));
+  } catch {
+    // Not kept; the page just opens with everything folded.
+  }
+}
+let lastAnswer: { latest: CatchUp | null; list: CatchUpListItem[] } | null = null;
+
 interface Toast {
   text: string;
   ids: string[];
@@ -79,13 +110,20 @@ export function CatchUpRoute() {
 
 export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   const navigate = useNavigate();
-  const [cu, setCu] = useState<CatchUp | null>(null);
-  const [list, setList] = useState<CatchUpListItem[] | null>(null);
+  const navType = useNavigationType();
+  const cached = lastAnswer?.latest ?? null;
+  const cachedPlace = cached ? readPlace(cached.id) : null;
+  const [cu, setCu] = useState<CatchUp | null>(cached);
+  const [list, setList] = useState<CatchUpListItem[] | null>(lastAnswer?.list ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [level, setLevel] = useState<CatchUpLevel | null>(null);
+  const [level, setLevel] = useState<CatchUpLevel | null>(cachedPlace?.level ?? null);
   // Cleared here this visit (on top of what the server says is gone).
-  const [gone, setGone] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [gone, setGone] = useState<Set<string>>(new Set(cached?.goneIds ?? []));
+  const [open, setOpen] = useState<Set<string>>(new Set(cachedPlace?.open ?? []));
+  // The catch-up whose open themes and dial have been put back (once per catch-up).
+  const placed = useRef<string | null>(cached?.id ?? null);
+  // Scroll back to where you were only when coming back (Back, or a reload), not on a fresh visit.
+  const scrollBack = useRef<number | null>(navType === 'POP' ? (cachedPlace?.y ?? null) : null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [tagNames, setTagNames] = useState<Record<string, string>>({});
@@ -101,11 +139,20 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
       api
         .catchUp()
         .then((r) => {
+          lastAnswer = r;
           setCu(r.latest);
           setList(r.list);
           if (r.latest) {
             setGone(new Set(r.latest.goneIds));
             setMine(new Set(r.latest.keptIds ?? []));
+            if (placed.current !== r.latest.id) {
+              // First answer after a reload, or a new catch-up: put back what was open for it.
+              placed.current = r.latest.id;
+              const p = readPlace(r.latest.id);
+              setOpen(new Set(p?.open ?? []));
+              if (p?.level != null) setLevel(p.level);
+              if (scrollBack.current === null && navType === 'POP' && p) scrollBack.current = p.y;
+            }
           }
           setLevel((l) => l ?? r.latest?.startLevel ?? 2);
         })
@@ -116,6 +163,36 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Keep what's open, the dial and the scroll place for this catch-up, so coming back finds it as left.
+  const cuId = cu?.id ?? null;
+  const openKey = [...open].join(',');
+  useEffect(() => {
+    if (!cuId) return;
+    const save = () => keepPlace(cuId, { open: [...open], level, y: window.scrollY });
+    save();
+    let t = 0;
+    const onScroll = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(save, 200);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', save);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cuId, openKey, level]);
+
+  // Once the themes are on screen, go back to where you were.
+  useEffect(() => {
+    const y = scrollBack.current;
+    if (y === null || !cu || list === null) return;
+    scrollBack.current = null;
+    if (y > 0) window.requestAnimationFrame(() => window.scrollTo({ top: y }));
+  }, [cu, list]);
 
   // While the PC is making the themes, look again every 20 seconds.
   const writing = cu && !cu.doneAt && (cu.status === 'waiting' || cu.status === 'working');
