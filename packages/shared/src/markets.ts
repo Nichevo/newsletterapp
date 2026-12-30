@@ -78,6 +78,7 @@ export interface MarketResult {
   actual: string;
   forecast: string | null;
   previous: string | null;
+  /** What `previous` was first published as, when it has been changed since. */
   revised: string | null;
   note: string | null;
 }

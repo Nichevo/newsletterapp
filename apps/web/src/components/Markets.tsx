@@ -130,10 +130,12 @@ function Tile({ m }: { m: MarketMove }) {
 
 /** The biggest parts, the rest added up, so the bars still come to the whole move. */
 function topParts(parts: MarketPart[], most: number) {
-  const sorted = [...parts].sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
-  const rest = sorted.slice(most);
+  // MarketMonitor's own "Others" is what its parts leave unexplained; it joins the small ones in one bar.
+  const own = parts.filter((p) => p.name === 'Others');
+  const sorted = parts.filter((p) => p.name !== 'Others').sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+  const rest = [...sorted.slice(most), ...own];
   const shown = sorted.slice(0, most).sort((a, b) => a.points - b.points);
-  return rest.length ? [...shown, { name: `${rest.length} others`, points: rest.reduce((n, p) => n + p.points, 0) }] : shown;
+  return rest.length ? [...shown, { name: 'Everything else', points: rest.reduce((n, p) => n + p.points, 0) }] : shown;
 }
 
 function BigMove({ page, symbol, approximate }: { page: MarketsPage; symbol: string; approximate: boolean }) {
@@ -227,7 +229,11 @@ const titled = (r: { country: string; title: string }) => `${country(r.country)}
 const localDay = (at: number) => dayName(new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString());
 const when = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? clock(at) : `${clock(at)} on ${localDay(at)}`);
 /** "Updated 10:32 am, after Wall Street closed", for the top of the page. */
-export const marketsUpdated = (page: MarketsPage) => `Markets updated ${when(ms(page.made_at))}${page.reason ? `, ${page.reason}` : ''}`;
+export const marketsUpdated = (page: MarketsPage) => {
+  const at = `Markets updated ${when(ms(page.made_at))}`;
+  // "after Wall Street closed" reads on; "The S&P 500 has fallen 2% since the last update" is its own sentence.
+  return !page.reason || page.reason === 'switched on' ? at : /^[A-Z]/.test(page.reason) ? `${at}. ${page.reason}` : `${at}, ${page.reason}`;
+};
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -307,7 +313,7 @@ export function Markets({ page, view }: { page: MarketsPage; view: NewsView }) {
                   </div>
                   <div>
                     <dt>Before</dt>
-                    <dd>{r.revised ?? r.previous ?? 'None'}</dd>
+                    <dd title={r.revised ? `First published as ${r.revised}` : undefined}>{r.previous ?? 'None'}</dd>
                   </div>
                 </dl>
                 {(r.note || r.at) && <p className="mcompany__why">{r.note ?? `Out ${when(ms(r.at))}`}</p>}
