@@ -261,6 +261,62 @@ export function place(r: Pick<ItemRow, 'followed_at' | 'likely' | 'source_kind' 
   return { level: 2 };
 }
 
+/** What an unknown or new source's keep chance starts from: about how often a new source is read in full. */
+const CHANCE_PRIOR = 0.15;
+const CHANCE_PRIOR_WEIGHT = 4;
+
+/**
+ * How likely an item was to be a keep rather than one to clear (0-100), and why. Mostly the
+ * share of the source's articles you read in full or kept (the same figure place() goes by,
+ * so 40%+ stays in the inbox and 20%+ is Deep only), eased towards 15% while a source has
+ * only a few rated, then moved by the item's own flags. Exported for tests.
+ */
+export function keepChance(
+  r: Pick<ItemRow, 'likely' | 'sponsored'> & { sourceName?: string | null },
+  habit: SourceHabit | undefined,
+  placed: Pick<CatchUpItem, 'keep' | 'skip'>,
+): { keepChance: number; keepWhy: string } {
+  const why: string[] = [];
+  const name = r.sourceName || 'this source';
+  let p: number;
+  if (!habit || habit.rated === 0) {
+    p = CHANCE_PRIOR;
+    why.push(`Nothing from ${name} rated yet`);
+  } else {
+    p = habit.rated >= CHANCE_PRIOR_WEIGHT ? habit.full / habit.rated : (habit.full + CHANCE_PRIOR * CHANCE_PRIOR_WEIGHT) / (habit.rated + CHANCE_PRIOR_WEIGHT);
+    why.push(`You read ${habit.full} of ${habit.rated} from ${name} in full`);
+    if (habit.notInterested > 0 && habit.rated >= 5) {
+      p *= 1 - Math.min(0.8, habit.notInterested / habit.rated);
+      why.push(`${habit.notInterested} marked Not interested`);
+    }
+  }
+  if (placed.keep === 'always') {
+    p = Math.max(p, 0.97);
+    why.push('a source you always keep');
+  } else if (placed.keep === 'followed') {
+    p = Math.max(p, 0.9);
+    why.push('a story you follow');
+  } else if (placed.keep === 'saved') {
+    p = Math.max(p, 0.9);
+    why.push('a page you saved');
+  }
+  if (r.likely === 1) {
+    if (headlineOnly(habit)) why.push('Likely interesting, but you only skim this source');
+    else {
+      p += (1 - p) * 0.5;
+      why.push('Likely interesting');
+    }
+  } else if (r.likely === -1) {
+    p *= 0.5;
+    why.push('Probably not for you');
+  }
+  if (r.sponsored === 2) {
+    p = Math.min(p, 0.03);
+    why.push('an advert');
+  }
+  return { keepChance: Math.max(1, Math.min(99, Math.round(p * 100))), keepWhy: why.join(' · ') };
+}
+
 /** Groups by category (your own, else the source's), largest first: the page's first view and the fallback. */
 function byCategory(items: CatchUpItem[]): CatchUpTheme[] {
   const groups = new Map<string, string[]>();
@@ -295,7 +351,10 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
     .all<ItemRow>();
   if (rows.results.length === 0) return null;
   const habits = await sourceHabits(env, at);
-  const items: CatchUpItem[] = rows.results.map((r) => ({
+  const items: CatchUpItem[] = rows.results.map((r) => {
+    const habit = r.source_id ? habits.get(r.source_id) : undefined;
+    const placed = place(r, habit);
+    return {
     id: r.id,
     subject: clip(r.subject || '(no subject)', 200),
     sourceId: r.source_id,
@@ -305,8 +364,10 @@ export async function buildCatchUp(env: Env, at = now(), scope: 'since' | 'all' 
     category: r.category,
     storyId: r.story_id,
     storyTitle: r.story_id ? storyTitle({ title: r.story_title, tags: r.story_tags }) : null,
-    ...place(r, r.source_id ? habits.get(r.source_id) : undefined),
-  }));
+    ...placed,
+    ...keepChance({ likely: r.likely, sponsored: r.sponsored, sourceName: r.source_name }, habit, placed),
+    };
+  });
   const first = await rankKey(
     env,
     rows.results.filter((r) => r.likely !== -1 && r.sponsored !== 2),
@@ -378,6 +439,15 @@ async function loadCatchUp(env: Env, id: string, settings?: CatchUpSettings): Pr
   const c = settings ?? (await loadSettings(env)).reviews.catchUp;
   const pack = parse<Pack>(row.pack, { items: [], fallback: [] });
   const written = parse<Written>(row.written, {});
+  // Built before keep chances were worked out: fill them in from the source habits as they are now.
+  if (pack.items.some((i) => i.keepChance === undefined)) {
+    const habits = await sourceHabits(env);
+    for (const it of pack.items) {
+      if (it.keepChance !== undefined) continue;
+      const likely = it.keep === 'likely' ? 1 : it.skip === 'unlikely' ? -1 : null;
+      Object.assign(it, keepChance({ likely, sponsored: it.skip === 'advert' ? 2 : 0, sourceName: it.sourceName }, it.sourceId ? habits.get(it.sourceId) : undefined, it));
+    }
+  }
   const ids = pack.items.map((i) => i.id);
   const still = new Set<string>();
   const infoIds: string[] = [];

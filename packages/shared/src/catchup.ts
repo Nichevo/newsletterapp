@@ -84,7 +84,19 @@ export interface CatchUpItem {
   level: 0 | CatchUpLevel;
   keep?: CatchUpKeep;
   skip?: CatchUpSkip;
+  /**
+   * How likely it was to be a keep rather than one to clear, 0-100, worked out when the
+   * catch-up was built: mostly how often you read this source in full, moved by Likely
+   * interesting, Probably not for you, adverts and followed stories. Missing on very old ones.
+   */
+  keepChance?: number;
+  /** One line on what the chance is made of ("You read 3 of 12 from Techmeme in full · Likely interesting"). */
+  keepWhy?: string;
 }
+
+/** Keep chances from this up stay in the inbox (a source you read in full this often); from CATCH_UP_CHANCE_DEEP, Deep only. */
+export const CATCH_UP_CHANCE_KEEP = 40;
+export const CATCH_UP_CHANCE_DEEP = 20;
 
 /** One of the articles picked out at the top (apps/worker/src/key.ts ranks them, as for the Key sort). */
 export interface CatchUpFirst {

@@ -1,4 +1,4 @@
-import { CATCH_UP_LEVELS, type AppSettings, type CatchUp, type CatchUpItem, type CatchUpLevel, type CatchUpListItem } from '@newsletterapp/shared';
+import { CATCH_UP_CHANCE_DEEP, CATCH_UP_CHANCE_KEEP, CATCH_UP_LEVELS, type AppSettings, type CatchUp, type CatchUpItem, type CatchUpLevel, type CatchUpListItem } from '@newsletterapp/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -42,6 +42,38 @@ const SKIP_LABEL: Record<NonNullable<CatchUpItem['skip']>, (n: number) => string
 const takesIn = (it: CatchUpItem, level: CatchUpLevel) => it.level !== 0 && it.level <= level;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hourText = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`;
+
+/**
+ * How likely the article was to be a keep rather than one to clear, as a small pill beside Keep.
+ * Tapping it shows what the figure is made of (a title alone doesn't show on a phone).
+ */
+function Chance({ item, open, onToggle }: { item: CatchUpItem; open: boolean; onToggle: () => void }) {
+  if (item.keepChance === undefined) return null;
+  const n = item.keepChance;
+  const band = n >= CATCH_UP_CHANCE_KEEP ? 'hi' : n >= CATCH_UP_CHANCE_DEEP ? 'mid' : 'lo';
+  return (
+    <button
+      type="button"
+      className={`cu-chance cu-chance--${band}`}
+      aria-expanded={open}
+      aria-label={`Keep chance ${n}%`}
+      title={`Keep chance ${n}%${item.keepWhy ? `: ${item.keepWhy}` : ''}`}
+      onClick={onToggle}
+    >
+      {n}%
+    </button>
+  );
+}
+
+/** The line under a row once its keep chance is tapped. */
+function ChanceWhy({ item }: { item: CatchUpItem }) {
+  if (item.keepChance === undefined) return null;
+  return (
+    <span className="cu-chance-why">
+      Keep chance {item.keepChance}%{item.keepWhy ? `: ${item.keepWhy}` : ''}. From {CATCH_UP_CHANCE_KEEP}% a source's articles stay in your inbox; from {CATCH_UP_CHANCE_DEEP}%, only Deep takes them.
+    </span>
+  );
+}
 
 /** The articles a catch-up left in your inbox, each opening in the reader. */
 function KeptList({ items, mine, info }: { items: CatchUpItem[]; mine: Set<string>; info: Set<string> }) {
@@ -131,6 +163,9 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
   const [building, setBuilding] = useState(false);
   const [picking, setPicking] = useState(false);
   const [showKept, setShowKept] = useState(false);
+  /** Rows whose keep chance was tapped open to show what it's made of. */
+  const [whyOpen, setWhyOpen] = useState<Set<string>>(() => new Set());
+  const toggleWhy = (id: string) => setWhyOpen((o) => (o.has(id) ? new Set([...o].filter((x) => x !== id)) : new Set([...o, id])));
   // Pulled out of their theme with Keep: Clear skips them and they stay unread in the inbox.
   const [mine, setMine] = useState<Set<string>>(new Set());
 
@@ -635,9 +670,11 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
                             {i.subject}
                             {i.sourceName && <span> · {i.sourceName}</span>}
                           </span>
+                          <Chance item={i} open={whyOpen.has(i.id)} onToggle={() => toggleWhy(i.id)} />
                           <button className="cu-keep" aria-pressed={false} title="Keep it to read: Clear skips it and it stays in your inbox" onClick={() => void keep(i.id, true)}>
                             Keep
                           </button>
+                          {whyOpen.has(i.id) && <ChanceWhy item={i} />}
                         </li>
                       ))}
                       {loose.length > 3 && <li className="cu-more">+{loose.length - 3} more</li>}
@@ -685,6 +722,7 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
                             {mine.has(i.id) ? 'Kept' : 'Keep'}
                           </button>
                         )}
+                        <Chance item={i} open={whyOpen.has(i.id)} onToggle={() => toggleWhy(i.id)} />
                         <Link to={`/item/${i.id}`}>{i.subject}</Link>
                         {i.line && <p>{i.line}</p>}
                         <span className="cu-rows__meta">
@@ -692,6 +730,7 @@ export function CatchUpPage({ settings }: { settings: AppSettings | null }) {
                           {i.storyTitle ? ` · ${i.storyTitle}` : ''}
                           {!skims(i) && ` · stays in your inbox${firstIds.has(i.id) ? ' (picked out above)' : mine.has(i.id) ? ' (kept by you)' : isInfo(i) ? ' (information)' : i.keep ? ` (${KEEP_LABEL[i.keep]})` : ''}`}
                         </span>
+                        {whyOpen.has(i.id) && <ChanceWhy item={i} />}
                       </li>
                     ))}
                   </ul>
