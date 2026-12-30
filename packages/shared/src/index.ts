@@ -21,9 +21,11 @@ export * from './doubles';
 export * from './security';
 export * from './problems';
 export * from './bias';
+export * from './news';
 import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from './reviews';
 import type { StatusSummary } from './status';
 import type { SourceCatchUp } from './catchup';
+import { DEFAULT_NEWS, type NewsAsk, type NewsLook, type NewsSettings } from './news';
 import { DEFAULT_EXPIRY, type ExpiryInfo, type ExpirySettings } from './expiry';
 import type { KeySortMark } from './key';
 import type { HelperLogEvent, ProblemsSummary } from './problems';
@@ -754,6 +756,8 @@ export interface Me {
   keySentencesOn: boolean;
   /** Swipe distances saved with the account (Settings > Reading), or null for the defaults. */
   swipe: SwipeDistances | null;
+  /** Settings > News. While it's on, News takes the Senders spot in the bottom bar and Senders sits in Settings. */
+  news: NewsSettings;
 }
 
 /** One AI tag on the All tags page. */
@@ -834,6 +838,8 @@ export interface AppSettings {
   bringBack: BringBackSettings;
   /** Unread news leaving the inbox by itself (practice run first). */
   expiry: ExpirySettings;
+  /** The News tab, from Newsdesk on the PC (off until switched on). */
+  news: NewsSettings;
 }
 
 /** How far (px) a pull goes before a swipe counts, and before it becomes the long swipe. */
@@ -911,6 +917,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   swipe: null,
   bringBack: DEFAULT_BRING_BACK,
   expiry: DEFAULT_EXPIRY,
+  news: DEFAULT_NEWS,
 };
 
 // ---------- Lead stories (Top of the week; the old daily digest) ----------
@@ -1201,6 +1208,8 @@ export interface HelperHeartbeat {
   events?: HelperLogEvent[];
   /** Another program on the PC (e.g. Forge) has asked for the GPU (helpers from 0.19.0); null when not. */
   gpuPause?: HelperGpuPause | null;
+  /** How the last question to Newsdesk went (helpers from 0.22.0); left out while News is off. */
+  news?: NewsLook | null;
 }
 
 /** A GPU pause asked for on the PC through gpu-pause.json. Times in ms. */
@@ -1249,7 +1258,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.21.0';
+export const HELPER_VERSION = '0.22.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {
@@ -1296,6 +1305,8 @@ export interface HelperConfig {
   catchUpWaiting?: boolean;
   /** Sources waiting for their lean and establishment rating (helpers from 0.18.0). */
   biasWaiting?: boolean;
+  /** Ask Newsdesk for news (helpers from 0.22.0); left out while News is off. */
+  news?: NewsAsk;
 }
 
 /** One item for the helper to embed: its text and when it arrived. */

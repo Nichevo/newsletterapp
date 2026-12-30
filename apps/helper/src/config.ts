@@ -24,6 +24,8 @@ export interface LocalConfig {
   embedModel: string | null;
   /** The AI activity log in ai-activity\ ("activityLog": false turns it off). */
   activityLog: boolean;
+  /** Newsdesk on this PC, asked for the News tab's headlines. */
+  newsdeskUrl: string;
   /** Days of activity log files kept. */
   activityLogDays: number;
   /**
@@ -65,6 +67,7 @@ export function loadConfig(): LocalConfig {
     browserPath: raw.browserPath,
     braveApiKey: typeof raw.braveApiKey === 'string' && raw.braveApiKey.trim() ? raw.braveApiKey.trim() : undefined,
     embedModel: embedModel(raw.embedModel),
+    newsdeskUrl: (typeof raw.newsdeskUrl === 'string' && raw.newsdeskUrl.trim() ? raw.newsdeskUrl.trim() : 'http://127.0.0.1:8020').replace(/\/+$/, ''),
     activityLog: raw.activityLog !== false,
     activityLogDays: typeof raw.activityLogDays === 'number' && raw.activityLogDays > 0 ? raw.activityLogDays : 30,
     keepAlive: typeof raw.keepAlive === 'string' && /^\d+(ms|s|m|h)?$/.test(raw.keepAlive.trim()) ? raw.keepAlive.trim() : '30s',

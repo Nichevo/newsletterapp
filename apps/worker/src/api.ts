@@ -65,6 +65,7 @@ import { registerCatchUp } from './catchup';
 import { attachExpiry, expirySettingsChanged, registerExpiry } from './expiry';
 import { keyArticles } from './key';
 import { noteRuleChanges } from './picks';
+import { newsSettingsChanged, registerNews } from './news';
 import { registerFollow } from './follow';
 import { registerStories, toStoryInfo } from './stories';
 import { registerEmbed } from './embed';
@@ -147,6 +148,7 @@ app.get('/api/me', async (c) => {
     groupSameNews: settings.stories.groupSameNews,
     keySentencesOn: (await loadKeySettings(c.env)).enabled,
     swipe: settings.swipe ?? null,
+    news: settings.news,
   };
   return c.json(me);
 });
@@ -163,6 +165,8 @@ registerWebSearch(app);
 // Feeds and websites: discovery, following, the Feedly import and the PC's fetch jobs.
 registerFeeds(app);
 registerExport(app);
+// Today's headlines from Newsdesk on the PC: one stored page, never items.
+registerNews(app);
 registerUsage(app);
 registerBacklog(app);
 registerReading(app);
@@ -1363,6 +1367,7 @@ app.put('/api/settings', async (c) => {
   await saveSettings(c.env, settings);
   await noteRuleChanges(c.env, before, settings);
   await expirySettingsChanged(c.env, before, settings);
+  await newsSettingsChanged(c.env, before, settings);
   // A kind switched on here starts with new items only; a source's own page can go further back.
   const switchedOn = (Object.keys(settings.aiByKind) as SummaryKind[]).filter((k) => settings.aiByKind[k] && !before.aiByKind[k]);
   const categoriesChanged = settings.aiOffCategories.join('\n') !== before.aiOffCategories.join('\n');

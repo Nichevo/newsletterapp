@@ -290,6 +290,17 @@ export const HELP = {
     'How many of the top comments your PC adds under each Reddit post. None skips the PC’s fetch for this subreddit altogether. Usual: 8.',
     'Pairs well with "Bring new posts in" so the comments have time to build up.',
   ]),
+  news: h('News', [
+    'Your PC asks Newsdesk every 15 minutes if there is anything worth sending. Usually there isn’t: Newsdesk makes a morning, midday and evening page, plus extra ones for big news. The times and what counts as big are set in Newsdesk, under System > Reader news.',
+    'Only the latest page is kept, and the next one replaces it. News never goes into your inbox, search, tags, stories, reviews or statistics, and the AI doesn’t read it. Keep on an article saves a copy to your inbox, like Add > Just one page.',
+    'Switching this off stops your PC asking, and removes the page.',
+  ], 'At most 8 updates a day. A page over 24 hours old isn’t shown. Stories you’ve opened show quieter for 3 days.'),
+  newsExtras: h('Extra updates for big news', [
+    'On: big, fast-growing or local stories can bring an update between the regular ones. Off: only the morning, midday and evening pages.',
+  ]),
+  newsForYou: h('For you in News', [
+    'Stories Newsdesk thinks match your interests, with the reason. Off: your PC leaves these out, so the reasons never leave it. Turning it on shows from the next update. Newsdesk has its own switch for this too.',
+  ]),
   srcBrowser: h('Needs a browser', [
     'For pages built by JavaScript, which look empty to a plain fetch. Your PC opens them in a hidden Edge or Chrome window. Slower, so only when needed.',
   ]),

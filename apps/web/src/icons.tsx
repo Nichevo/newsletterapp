@@ -23,6 +23,13 @@ export const IconInbox = (p: Props) => (
     <path d="M3 13h5l1 2h6l1-2h5" />
   </svg>
 );
+/** News: a globe. */
+export const IconNews = (p: Props) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c3.5 3 3.5 15 0 18M12 3c-3.5 3-3.5 15 0 18" />
+  </svg>
+);
 export const IconBookmark = (p: Props) => (
   <svg {...base(p)}>
     <path d="M6 3h12v18l-6-4-6 4z" />

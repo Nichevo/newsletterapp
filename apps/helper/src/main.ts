@@ -10,6 +10,7 @@ import { askLookups, lookupsText, summaryLookups, toSources, type Lookups } from
 import { holdReport, holdsSent, runFetchJob, setSkipSites, whenPassed } from './fetch';
 import { log, pendingEvents, report, sentEvents } from './log';
 import { siteOfUrl } from './sites';
+import { newsLook, runNews } from './news';
 import { runFollow } from './follow';
 import { runReview } from './reviews';
 import { runCatchUp } from './catchup';
@@ -167,6 +168,7 @@ async function heartbeat(): Promise<HelperConfig> {
     embedStore: embeddings.model ? embeddings.store : null,
     embedCount: embeddings.count,
     gpuPause: pauseForApp(),
+    news: newsLook(),
     ...report,
     events,
   });
@@ -679,6 +681,9 @@ async function tick(): Promise<number> {
   currentModels = config.models;
   askPollSeconds = config.askPollSeconds ?? askPollSeconds;
   updateLimits(config);
+  // News from Newsdesk on this PC: a quick question every 15 minutes, no model and no GPU.
+  doing('asking Newsdesk for news');
+  await runNews(config, app, cfg);
   // Another program on the PC (Forge) has asked for the GPU: fetch feeds and pages, and nothing else.
   const held = gpuPause();
   if (held) {
