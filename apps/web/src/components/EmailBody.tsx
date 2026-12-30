@@ -78,6 +78,25 @@ const REMOTE = /^(https?:)?\/\//i;
 const isInternal = (href: string | null) => Boolean(href && /^\/item\/[\w-]+$/.test(href));
 
 /**
+ * A link straight to a picture (often the picture itself, wrapped in a link to its big copy).
+ * The app's own copies (/api/items/<id>/picture or /images/N) are the risky ones: on an iPhone or
+ * iPad home-screen app a link to the app's own address opens inside the app with no way back.
+ */
+function pictureLink(a: HTMLAnchorElement): string | null {
+  let url: URL;
+  try {
+    url = new URL(a.href);
+  } catch {
+    return null;
+  }
+  if (url.origin === location.origin) return /^\/api\/items\/[\w-]+\/(picture|images\/\d+)$/.test(url.pathname) ? url.pathname : null;
+  if (!/^https?:$/.test(url.protocol)) return null;
+  if (/\.(jpe?g|png|gif|webp|avif)$/i.test(url.pathname)) return a.href;
+  const img = a.querySelector('img');
+  return img && img.src === a.href ? a.href : null;
+}
+
+/**
  * Hover text (the title attribute) never shows on a phone, and for comics such
  * as xkcd it is the punchline. Put it under the image as a caption instead,
  * after the link when the image is one.
@@ -149,6 +168,7 @@ export function EmailBody({
   onMissing,
   onDrawn,
   onKeyTap,
+  onPictureOpen,
 }: {
   html: string;
   loadImages: boolean;
@@ -179,6 +199,8 @@ export function EmailBody({
   onDrawn?: (root: ShadowRoot) => void;
   /** A tap on a key sentence: its position in the key sentence list. */
   onKeyTap?: (index: number) => void;
+  /** A tap on a link to a picture: show it in the app instead of leaving for it. */
+  onPictureOpen?: (src: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const marks = useRef<{ highlights: Highlight[]; active: string | null }>({ highlights: [], active: null });
@@ -281,6 +303,13 @@ export function EmailBody({
         onInternalLink(href!);
         return;
       }
+      const picture = anchor && onPictureOpen ? pictureLink(anchor) : null;
+      if (picture) {
+        e.preventDefault();
+        onLinkClick?.(anchor!.href);
+        onPictureOpen!(picture);
+        return;
+      }
       if (anchor?.href) {
         onLinkClick?.(anchor.href);
         return;
@@ -298,7 +327,7 @@ export function EmailBody({
     };
     host.addEventListener('click', handler);
     return () => host.removeEventListener('click', handler);
-  }, [onLinkClick, onHighlightTap, onInternalLink, onKeyTap]);
+  }, [onLinkClick, onHighlightTap, onInternalLink, onKeyTap, onPictureOpen]);
 
   return <div ref={hostRef} />;
 }
