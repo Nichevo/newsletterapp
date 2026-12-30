@@ -8,6 +8,9 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_EXPIRY,
   EXPIRY_DAYS_CHOICES,
+  DEFAULT_NEWS,
+  NEWS_STORIES_CHOICES,
+  type NewsSettings,
   type ExpiryDays,
   type ExpirySettings,
   INDEX_TYPES,
@@ -182,6 +185,9 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
   };
   const ex = (input.expiry && typeof input.expiry === 'object' ? input.expiry : {}) as Partial<ExpirySettings>;
   const exBase = base.expiry ?? DEFAULT_EXPIRY;
+  const nw = (input.news && typeof input.news === 'object' ? input.news : {}) as Partial<NewsSettings>;
+  const nwBase = base.news ?? DEFAULT_NEWS;
+  const nwBool = (k: Exclude<keyof NewsSettings, 'stories'>) => (typeof nw[k] === 'boolean' ? nw[k] : nwBase[k]);
   const bb = (input.bringBack && typeof input.bringBack === 'object' ? input.bringBack : {}) as Partial<BringBackSettings>;
   const bbBase = base.bringBack ?? DEFAULT_BRING_BACK;
   // Plain email addresses only, lower-case, no duplicates.
@@ -216,6 +222,15 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
       mode: ex.mode === 'off' || ex.mode === 'practice' || ex.mode === 'on' ? ex.mode : exBase.mode,
       days: oneOf(ex.days, EXPIRY_DAYS_CHOICES, exBase.days) as ExpiryDays,
       headsUp: typeof ex.headsUp === 'boolean' ? ex.headsUp : exBase.headsUp,
+    },
+    news: {
+      on: nwBool('on'),
+      extras: nwBool('extras'),
+      stories: oneOf(nw.stories, NEWS_STORIES_CHOICES, nwBase.stories),
+      home: nwBool('home'),
+      forYou: nwBool('forYou'),
+      trends: nwBool('trends'),
+      lists: nwBool('lists'),
     },
   };
 }

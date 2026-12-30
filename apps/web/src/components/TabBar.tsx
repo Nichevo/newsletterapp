@@ -1,13 +1,21 @@
 import { NavLink } from 'react-router-dom';
-import { IconBookmark, IconDigest, IconInbox, IconSettings, IconShield } from '../icons';
+import { IconBookmark, IconDigest, IconInbox, IconNews, IconSettings, IconShield } from '../icons';
 
-export function TabBar({ pendingSenders, showReview }: { pendingSenders: number; showReview: boolean }) {
+/** With News on, it takes the Senders spot: Senders sits in Settings, which carries its count. */
+export function TabBar({ pendingSenders, showReview, showNews }: { pendingSenders: number; showReview: boolean; showNews: boolean }) {
+  const badge = pendingSenders > 0 && <span className="tabbar__badge">{pendingSenders}</span>;
   return (
     <nav className="tabbar" aria-label="Main">
       <NavLink to="/" end>
         <IconInbox />
         Inbox
       </NavLink>
+      {showNews && (
+        <NavLink to="/news">
+          <IconNews />
+          News
+        </NavLink>
+      )}
       {showReview && (
         <NavLink to="/review">
           <IconDigest />
@@ -18,14 +26,17 @@ export function TabBar({ pendingSenders, showReview }: { pendingSenders: number;
         <IconBookmark />
         Saved
       </NavLink>
-      <NavLink to="/senders">
-        <IconShield />
-        Senders
-        {pendingSenders > 0 && <span className="tabbar__badge">{pendingSenders}</span>}
-      </NavLink>
+      {!showNews && (
+        <NavLink to="/senders">
+          <IconShield />
+          Senders
+          {badge}
+        </NavLink>
+      )}
       <NavLink to="/settings">
         <IconSettings />
         Settings
+        {showNews && badge}
       </NavLink>
     </nav>
   );

@@ -8,5 +8,6 @@ import type { NavigateFunction } from 'react-router-dom';
 export function goBack(navigate: NavigateFunction) {
   const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
   if (idx > 0) navigate(-1);
+  else if (window.location.pathname.startsWith('/news/')) navigate('/news', { replace: true });
   else navigate(/^\/(settings\/|stats)/.test(window.location.pathname) ? '/settings' : '/', { replace: true });
 }

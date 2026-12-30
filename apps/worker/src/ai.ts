@@ -38,6 +38,7 @@ import { recordHolds } from './pcholds';
 import { logHelperEvents } from './problems';
 import { jobsThatFit, limitState } from './usage';
 import { adverdictStatements, withAdvertRules } from './adverts';
+import { cleanLook, newsHeartbeat } from './news';
 import { biasHeartbeat, biasStatements, cleanBias, loadBiasSettings, BIAS_RULES } from './bias';
 import { cleanNewsKind, labelStatements, newsRules, type LabelItem } from './expiry';
 import { ownTagLabels, withMyTagRules, withMyTags } from './my-tags';
@@ -354,6 +355,8 @@ export function registerAi(app: App) {
               until: Number(hb.gpuPause.until) || null,
             }
           : null,
+      // Newsdesk's last answer, for the News tab: rides on this row, so it costs no write of its own.
+      news: cleanLook(hb.news),
       holdsReportedAt: holds.length ? t : (before?.holdsReportedAt ?? null),
       lastSeenAt: t,
       modelsSyncedAt: syncModels ? t : (before?.modelsSyncedAt ?? 0),
@@ -412,6 +415,7 @@ export function registerAi(app: App) {
       ...(await catchUpHeartbeat(c.env, state.paused)),
       ...(await followHeartbeat(c.env, state.paused)),
       ...(await biasHeartbeat(c.env, state.paused)),
+      ...(await newsHeartbeat(c.env, settings)),
     };
     return c.json(config);
   });

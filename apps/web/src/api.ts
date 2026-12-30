@@ -121,6 +121,8 @@ import type {
   SenderStatus,
   Source,
   SourceUpdate,
+  NewsState,
+  NewsView,
   SuggestLearntPage,
   SuggestionList,
 } from '@newsletterapp/shared';
@@ -375,6 +377,10 @@ export const api = {
   },
   rawUrl: (id: string) => `/api/items/${id}/raw`,
   storyBanner: (id: string) => get<StoryBanner | null>(`/api/items/${id}/story`),
+  // News from Newsdesk (news.ts on the server).
+  news: () => get<NewsView>('/api/news'),
+  newsState: () => get<NewsState>('/api/news/state'),
+  newsSeen: (id: number) => sendQuietly('/api/news/seen', { id }),
   stories: () => get<StoryList>('/api/stories'),
   story: (id: string) => get<StoryPage>(`/api/stories/${id}`),
   summariseStory: (id: string) => post<StoryOverview>(`/api/stories/${id}/summary`),

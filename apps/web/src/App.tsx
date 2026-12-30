@@ -1,5 +1,5 @@
 import { adoptSwipeDistances } from './prefs';
-import { NO_PROBLEMS, NO_SECURITY, NO_STATUS, type Counts, type Me } from '@newsletterapp/shared';
+import { DEFAULT_NEWS, NO_PROBLEMS, NO_SECURITY, NO_STATUS, type Counts, type Me } from '@newsletterapp/shared';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { placeOf, setOpenedFrom } from './openedFrom';
@@ -20,6 +20,8 @@ import { CatchUpRoute, CatchUpThemePage } from './pages/CatchUp';
 import { ExpiredPage } from './pages/Expired';
 import { ExpirySettingsPage } from './pages/ExpirySettings';
 import { InboxPage } from './pages/Inbox';
+import { NewsPage } from './pages/News';
+import { NewsStoryPage } from './pages/NewsStory';
 import { ReaderPage } from './pages/Reader';
 import { KeySentencesPage } from './pages/KeySentences';
 import { setKeysShown } from './keySentences';
@@ -144,6 +146,8 @@ export default function App() {
   if (authError) return <SetupNotice error={authError} onRetry={start} />;
   if (!me) return <div className="spinner">Loading…</div>;
 
+  // Remembered from before News existed, it may be missing.
+  const news = me.news ?? DEFAULT_NEWS;
   const isReader = location.pathname.startsWith('/item/');
 
   return (
@@ -176,6 +180,8 @@ export default function App() {
           <Route path="/review/day/:id/:themeId" element={<CatchUpThemePage />} />
           <Route path="/review/:id" element={<ReviewPage on={me.reviewsOn} />} />
           <Route path="/digest" element={<Navigate to="/review" replace />} />
+          {news.on && <Route path="/news" element={<NewsPage settings={news} />} />}
+          {news.on && <Route path="/news/:id" element={<NewsStoryPage />} />}
           <Route path="/saved" element={<InboxPage key="saved" mode="saved" me={me} counts={counts} onChanged={refreshCounts} />} />
           <Route
             path="/saved/interesting"
@@ -201,6 +207,8 @@ export default function App() {
             element={
               <SettingsPage
                 me={me}
+                pendingSenders={counts.pendingSenders}
+                onNewsChange={(n) => setMe((m) => (m ? { ...m, news: n } : m))}
                 onReviewsChange={(on) => setMe((m) => (m ? { ...m, reviewsOn: on } : m))}
                 onGroupChange={(on) => setMe((m) => (m ? { ...m, groupSameNews: on } : m))}
               />
@@ -267,7 +275,7 @@ export default function App() {
           <Route path="*" element={<InboxPage key="inbox" mode="inbox" me={me} counts={counts} onChanged={refreshCounts} />} />
         </Routes>
       </ErrorBoundary>
-      {!isReader && <TabBar pendingSenders={counts.pendingSenders} showReview={me.reviewsOn} />}
+      {!isReader && <TabBar pendingSenders={counts.pendingSenders} showReview={me.reviewsOn} showNews={news.on} />}
     </div>
   );
 }

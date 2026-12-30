@@ -19,6 +19,7 @@ import type {
   HelperResult,
   KeyJob,
   KeyResult, RefJob, RefResult,
+  NewsDelivery,
   ReviewJob,
   CatchUpJob,
   CatchUpResult,
@@ -99,6 +100,7 @@ export class AppClient {
   catchUpResult = (r: CatchUpResult) => this.call<{ ok: boolean }>('POST', '/api/helper/catchup/result', r);
   followClaim = () => this.call<{ job: FollowJob | null; paused?: boolean }>('POST', '/api/helper/follow/claim', {});
   followResult = (r: FollowResult) => this.call<{ ok: boolean }>('POST', '/api/helper/follow/result', r);
+  news = (d: NewsDelivery) => this.call<{ ok: boolean; already?: boolean }>('POST', '/api/helper/news', d);
   fetchPassed = (sites: string[]) => this.call<{ ok: boolean; requeued: number }>('POST', '/api/helper/fetch/passed', { sites });
   fetchResult = (r: FetchJobResult) => this.call<{ ok: boolean; added?: number }>('POST', '/api/helper/fetch/result', r);
 

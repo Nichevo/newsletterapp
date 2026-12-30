@@ -1,5 +1,5 @@
 import { keysShown } from '../keySentences';
-import { AI_MAX_CHARS_CHOICES, PDF_PAGES_CHOICES, STORY_DAYS_CHOICES, MAX_REVIEW_SEARCHES, REVIEW_CHART_WEEKS, REVIEW_PARTS, MY_TAGS_TO_AI, MY_TAG_MEANING_MAX, CATCH_UP_LEVELS, type CatchUpSettings, type AppSettings, type MyTagStats, type Me, type ReviewKind, type ReviewQuality, type ReviewSettings, type Source, type SummaryKind } from '@newsletterapp/shared';
+import { AI_MAX_CHARS_CHOICES, PDF_PAGES_CHOICES, STORY_DAYS_CHOICES, MAX_REVIEW_SEARCHES, REVIEW_CHART_WEEKS, REVIEW_PARTS, MY_TAGS_TO_AI, MY_TAG_MEANING_MAX, CATCH_UP_LEVELS, type CatchUpSettings, type AppSettings, type MyTagStats, type Me, type ReviewKind, type ReviewQuality, type ReviewSettings, type Source, type SummaryKind, NEWS_STORIES_CHOICES, type NewsSettings, type NewsState } from '@newsletterapp/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, signOut } from '../api';
@@ -42,6 +42,8 @@ import { useDensity, useViewOptions } from '../components/DensityToggle';
 import { Help } from '../components/Help';
 import { TagChip } from '../components/TagChip';
 import type { HelpTopic } from '../help';
+import { relativeTime } from '../format';
+import { forgetNews, whyNoNews } from '../news';
 
 /** Loads the app settings and saves changes optimistically; shared by Settings and its sub-pages. */
 export function useAppSettings() {
@@ -70,13 +72,14 @@ export function useAppSettings() {
   return { settings, save, error };
 }
 
-function MenuRow({ to, title, sub }: { to: string; title: string; sub: string }) {
+function MenuRow({ to, title, sub, badge }: { to: string; title: string; sub: string; badge?: number }) {
   return (
     <Link to={to} className="cardrow">
       <div className="cardrow__main">
         <span className="cardrow__title">{title}</span>
         <span className="cardrow__sub">{sub}</span>
       </div>
+      {badge ? <span className="setrow__badge">{badge}</span> : null}
     </Link>
   );
 }
@@ -85,8 +88,13 @@ export function SettingsPage({
   me,
   onReviewsChange,
   onGroupChange,
+  onNewsChange,
+  pendingSenders,
 }: {
   me: Me;
+  onNewsChange: (news: NewsSettings) => void;
+  /** New senders waiting to be allowed or blocked. */
+  pendingSenders: number;
   onReviewsChange: (on: boolean) => void;
   onGroupChange: (on: boolean) => void;
 }) {
@@ -109,6 +117,13 @@ export function SettingsPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupOn]);
 
+  const news = settings?.news;
+  const newsKey = JSON.stringify(news);
+  useEffect(() => {
+    if (news) onNewsChange(news);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newsKey]);
+
   return (
     <div className="page">
       <header className="topbar">
@@ -119,6 +134,16 @@ export function SettingsPage({
 
       <div className="section">
         <div className="card card--list">
+          <MenuRow
+            to="/senders"
+            title="Senders"
+            sub={
+              pendingSenders > 0
+                ? `${pendingSenders} new sender${pendingSenders === 1 ? ' is' : 's are'} waiting for you to allow or block`
+                : 'Allow or block who can reach your inbox'
+            }
+            badge={pendingSenders}
+          />
           <MenuRow
             to="/settings/sources"
             title="Your sources"
@@ -134,7 +159,6 @@ export function SettingsPage({
             title="Send pages from anywhere"
             sub="Save address for emailing links in, and bookmarks that send the page you're on"
           />
-          <MenuRow to="/senders" title="Senders" sub="Allow or block who can reach your inbox" />
           <MenuRow
             to="/settings/ai"
             title="PC helper and AI"
@@ -155,6 +179,7 @@ export function SettingsPage({
       {error && <div className="error">{error}</div>}
 
       <ReadingSection />
+      {settings && <NewsSettingsSection settings={settings} onSave={save} />}
       {settings && <BringBackSection settings={settings} onSave={save} />}
       {settings && <ExpiringNewsSection settings={settings} />}
       {settings && <RankingSection settings={settings} onSave={save} />}
@@ -553,6 +578,54 @@ function BringBackSection({ settings, onSave }: { settings: AppSettings; onSave:
 }
 
 /** Expiring news has a page of its own: this is the way in. */
+/** The News tab, from Newsdesk on the PC. */
+function NewsSettingsSection({ settings, onSave }: { settings: AppSettings; onSave: (p: Partial<AppSettings>) => Promise<void> }) {
+  const n = settings.news;
+  const [state, setState] = useState<NewsState | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const set = (patch: Partial<NewsSettings>) => {
+    forgetNews();
+    void onSave({ news: { ...n, ...patch } });
+  };
+
+  useEffect(() => {
+    // From the News tab's own link.
+    if (window.location.hash === '#news') ref.current?.scrollIntoView();
+  }, []);
+  useEffect(() => {
+    if (n.on) api.newsState().then(setState).catch(() => undefined);
+  }, [n.on]);
+
+  const look = state?.look;
+  return (
+    <div className="section" id="news" ref={ref}>
+      <span className="label">News<Help topic="news" /></span>
+      <section className="card">
+        <OptionSwitch label="Show the News tab" value={n.on} onChange={(on) => set({ on })} />
+        {n.on && (
+          <>
+            <OptionSwitch label="Extra updates for big news" help="newsExtras" value={n.extras} onChange={(extras) => set({ extras })} />
+            <Choice label="Key stories" value={n.stories} options={NEWS_STORIES_CHOICES.map((c) => [c, String(c)] as const)} onChange={(stories) => set({ stories })} width={170} />
+            <OptionSwitch label="Stories from your country" value={n.home} onChange={(home) => set({ home })} />
+            <OptionSwitch label="For you" help="newsForYou" value={n.forYou} onChange={(forYou) => set({ forYou })} />
+            <OptionSwitch label="Trends, searches and news mood" value={n.trends} onChange={(trends) => set({ trends })} />
+            <OptionSwitch label="Worth a look and Coming up" value={n.lists} onChange={(lists) => set({ lists })} />
+          </>
+        )}
+        <span className="hint">
+          {!n.on
+            ? 'Today’s headlines from Newsdesk on your PC. News takes the Senders spot in the bottom bar; Senders stays here in Settings, with its count.'
+            : !state
+              ? 'Nothing is stored except articles you Keep.'
+              : state.receivedAt && look && !look.problem && look.mode === 'on'
+                ? `Last update ${relativeTime(state.receivedAt)}, ${state.today} so far today.${look.checkedAt ? ` Newsdesk last looked ${relativeTime(look.checkedAt)}.` : ''} Nothing is stored except articles you Keep.`
+                : `${state.receivedAt ? `Last update ${relativeTime(state.receivedAt)}. ` : ''}${whyNoNews(state)}`}
+        </span>
+      </section>
+    </div>
+  );
+}
+
 function ExpiringNewsSection({ settings }: { settings: AppSettings }) {
   const { mode, days } = settings.expiry;
   const after = days === 3 ? '3 days' : days === 14 ? '2 weeks' : 'a week';
