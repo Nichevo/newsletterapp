@@ -24,7 +24,7 @@ const DAYS: [ExpirySettings['days'], string][] = [
   [14, '2 weeks'],
 ];
 const STAYS = [
-  'Information: guides, analysis, research, charts, comics',
+  'Information: guides, essays, analysis, research, maps, charts, comics',
   'Anything the PC isn’t sure about, or hasn’t summarised',
   'Saved, starred or highlighted, tagged by you, or set to come back',
   'Marked Likely interesting, except from sources you only skim',
