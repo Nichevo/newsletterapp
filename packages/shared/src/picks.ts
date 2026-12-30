@@ -8,7 +8,7 @@
 export type PickKind = 'likely' | 'unlikely' | 'key' | 'catchup' | 'news';
 
 /** Bump one, and add a line to RULE_CHANGES, whenever how it's picked changes. */
-export const PICK_RULES: Record<PickKind, number> = { likely: 1, unlikely: 1, key: 1, catchup: 1, news: 1 };
+export const PICK_RULES: Record<PickKind, number> = { likely: 1, unlikely: 1, key: 1, catchup: 1, news: 2 };
 
 export interface RuleChange {
   /** The day it went live, yyyy-mm-dd. */
@@ -24,6 +24,7 @@ export const RULE_CHANGES: RuleChange[] = [
   { day: '2026-12-24', pick: 'news', rule: 1, what: 'The PC starts telling news from information' },
   { day: '2026-12-24', pick: 'key', rule: 1, what: 'The Key sort starts' },
   { day: '2026-12-24', pick: 'catchup', rule: 1, what: 'The catch-up starts picking out a few to read first' },
+  { day: '2026-12-31', pick: 'news', rule: 2, what: 'Essays, lessons learned, maps and charts count as information even when they are about something recent' },
 ];
 
 /** A settings change that alters what gets picked, noted when it happens. */

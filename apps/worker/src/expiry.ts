@@ -51,7 +51,10 @@ const LIST_PAGE = 50;
 const NEWS_RULES = `
 
 News or information: also fill in this field of the JSON.
-"news_or_information": "news" when the text mainly reports something that has just happened or is about to (an announcement, a launch, a deal, a price or share move, a result, an outage, who said what, a round-up of headlines), so it will be out of date in a week or two. "information" when it will still be worth reading in a month: a guide or how-to, an explanation, analysis or an essay, research findings, a chart or data story, an interview, a review, a story or a comic. "unsure" when it has a good part of both, or you can't tell. If in doubt choose "unsure" rather than "news".`;
+"news_or_information": judge by the kind of piece it is, not by how recent its subject is.
+"information" when it will still be worth reading in a month: a guide or how-to, an explanation, analysis, an essay or opinion with a lasting point, lessons learned or a look back, someone's own account of using or trying something, research findings, a map, chart or data story, an interview, a review, a story or a comic. It stays "information" when it is about something recent or was prompted by an event.
+"news" when its main purpose is to report something that has just happened or is about to (an announcement, a launch, a deal, a price or share move, a result, an outage, who said what, a round-up of headlines), so it will be out of date in a week or two.
+"unsure" when it has a good part of both, or you can't tell. If in doubt choose "unsure" rather than "news".`;
 
 const CORRECTIONS = 8;
 

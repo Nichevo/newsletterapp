@@ -143,7 +143,7 @@ export const HELP = {
     'Changing this counts from when each article came in, so a shorter wait can let more go the next night.',
   ]),
   expiryLabel: h('News or information', [
-    'Your PC decides this while it writes the summary, so it costs no extra PC time. News is something that will be out of date in a week or two: announcements, prices, results, who said what. Information should still be worth reading in a month: guides, analysis, research, charts, comics.',
+    'Your PC decides this while it writes the summary, so it costs no extra PC time. News is something that will be out of date in a week or two: announcements, prices, results, who said what. Information should still be worth reading in a month: guides, essays, lessons learned, research, maps, charts, comics, even when they are about something recent.',
     'When it isn\'t sure it says so, and the article is treated as information. Articles without a summary have no label and never expire.',
   ]),
   reviewInbox: h('Also put each review in the inbox', [
