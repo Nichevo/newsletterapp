@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { applyMarks, MARK_CSS } from '../highlight';
 import { KEY_CSS, keyIndexFromPath } from '../keySentences';
 import { markAdTail } from '../adTail';
+import { fixUnreadableText, READABLE_CSS } from '../readableText';
 
 const BASE_CSS = `
   :host { display: block; color: inherit; line-height: 1.5; overflow-wrap: anywhere; }
@@ -233,8 +234,9 @@ export function EmailBody({
     else host.setAttribute('data-show-sponsored', '');
 
     const style = document.createElement('style');
-    style.textContent = `${BASE_CSS}\n${MARK_CSS}\n${KEY_CSS}\n:host { font-size: ${fontSize}px; }`;
+    style.textContent = `${BASE_CSS}\n${READABLE_CSS}\n${MARK_CSS}\n${KEY_CSS}\n:host { font-size: ${fontSize}px; }`;
     root.replaceChildren(style, fragment);
+    fixUnreadableText(root);
     onMissing?.(applyMarks(root, marks.current.highlights, marks.current.active));
     onRoot?.(root);
     onDrawn?.(root);

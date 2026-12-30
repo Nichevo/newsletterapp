@@ -157,6 +157,8 @@ export function keyCss(host: (attr: string) => string): string {
     const c = KEY_COLOURS[k];
     lines.push(`.ks--${k} { background: ${c.light[0]}; box-shadow: inset 0 -2px 0 ${c.light[1]}; }`);
     dark.push(`.ks--${k} { background: ${c.dark[0]}; box-shadow: inset 0 -2px 0 ${c.dark[1]}; }`);
+    // On a newsletter's own light background the dark colours would sit under dark text.
+    dark.push(`[data-lightbg] .ks--${k} { background: ${c.light[0]}; box-shadow: inset 0 -2px 0 ${c.light[1]}; }`);
     lines.push(`${host(`[data-ks-hide~="${k}"]`)} .ks--${k} { background: none; box-shadow: none; cursor: auto; }`);
   }
   lines.push(`${host('[data-ks-off]')} .ks { background: none; box-shadow: none; cursor: auto; }`);
@@ -168,6 +170,9 @@ export function keyCss(host: (attr: string) => string): string {
     `${host('[data-ks-skim]')} .ks, ${host('[data-ks-skim]')} .ks *, ${host('[data-ks-skim]')} mark.hl, ${host('[data-ks-skim]')} mark.hl * { color: var(--ink, #16191d) !important; }`,
   );
   for (const k of KEY_KINDS) lines.push(`${host(`[data-ks-skim][data-ks-hide~="${k}"]`)} .ks--${k} { color: ${faded} !important; }`);
+  // Skim keeps key sentences in the page's ink, which is light in dark mode: dark ink where the newsletter's background is light.
+  const skimLight = `${host('[data-ks-skim]')} [data-lightbg]`;
+  dark.push(`${skimLight} .ks, ${skimLight} .ks *, ${skimLight} mark.hl, ${skimLight} mark.hl * { color: #1d2327 !important; }`);
   return `${lines.join('\n')}\n@media (prefers-color-scheme: dark) {\n${dark.join('\n')}\n}\n@media (prefers-reduced-motion: reduce) { .ks--flash { animation: none; outline-color: var(--teal, #0b6b66); } }`;
 }
 
