@@ -35,8 +35,8 @@ function amount(value: number, unit: MarketUnit): string {
   return value < 1.5 ? `${(value * 100).toFixed(1)} ${money[1]}` : `${money[0]}${n}`;
 }
 
-/** Closes as a line that fills its box: the last day's step in the colour of its direction, ending in a dot. */
-function Line({ line, height, label, lo, hi }: { line: MarketLine; height: number; label: string; lo?: number; hi?: number }) {
+/** Closes as a line that fills its box: the last step in the colour of the day's change beside it, ending in a dot. */
+function Line({ line, day, height, label, lo, hi }: { line: MarketLine; day: number | null; height: number; label: string; lo?: number; hi?: number }) {
   const v = line.closes;
   const low = lo ?? Math.min(...v);
   const span = (hi ?? Math.max(...v)) - low || 1;
@@ -44,7 +44,7 @@ function Line({ line, height, label, lo, hi }: { line: MarketLine; height: numbe
   const at = v.map((x, i) => [(i * 100) / (v.length - 1), pad + ((height - 2 * pad) * (low + span - x)) / span] as const);
   const points = (p: (readonly [number, number])[]) => p.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(1)}`).join(' ');
   const end = v[v.length - 1]!;
-  const way = tone(end - v[v.length - 2]!);
+  const way = tone(day ?? end - v[v.length - 2]!);
   return (
     <span className="mline" style={{ height }} role="img" aria-label={`${label}, from ${v[0]!.toLocaleString()} to ${end.toLocaleString()}`}>
       <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -59,7 +59,7 @@ function Line({ line, height, label, lo, hi }: { line: MarketLine; height: numbe
 const shortDay = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 /** The same line, large, with a scale. */
-function BigLine({ line, label }: { line: MarketLine; label: string }) {
+function BigLine({ line, day, label }: { line: MarketLine; day: number | null; label: string }) {
   const [min, max] = [Math.min(...line.closes), Math.max(...line.closes)];
   // Round steps: 1, 2, 2.5 or 5 times a power of ten, two to four of them.
   const rough = (max - min || Math.abs(max) || 1) / 3;
@@ -78,7 +78,7 @@ function BigLine({ line, label }: { line: MarketLine; label: string }) {
             <em>{t.toLocaleString(undefined, { maximumFractionDigits: step < 1 ? 2 : 0 })}</em>
           </u>
         ))}
-        <Line line={line} height={height} label={label} lo={first * step} hi={last * step} />
+        <Line line={line} day={day} height={height} label={label} lo={first * step} hi={last * step} />
       </div>
       <div className="mbig__axis">
         <span>{shortDay(line.from)}</span>
@@ -122,7 +122,7 @@ function Tile({ m }: { m: MarketMove }) {
       <span className="mtile__name">{m.name}</span>
       <span className="mtile__value">{amount(m.value, m.unit)}</span>
       {m.day !== null && <Change value={m.day} rate={m.unit === 'percent'} />}
-      {m.line && <Line line={m.line} height={36} label={`${m.name} over a month`} />}
+      {m.line && <Line line={m.line} day={m.day} height={36} label={`${m.name} over a month`} />}
       <span className="mtile__note">{times(m) ?? m.note}</span>
     </div>
   );
@@ -154,7 +154,7 @@ function BigMove({ page, symbol, approximate }: { page: MarketsPage; symbol: str
               {m.day !== null && <Change value={m.day} rate={m.unit === 'percent'} />}
             </div>
             <p className="msub">{m.note ?? times(m)}</p>
-            <BigLine line={m.line} label={`${m.name} over a month`} />
+            <BigLine line={m.line} day={m.day} label={`${m.name} over a month`} />
           </div>
         )}
         <div>
@@ -192,7 +192,7 @@ function Company({ c, page, view }: { c: MarketCompany; page: MarketsPage; view:
       </p>
       {c.line && (
         <div>
-          <Line line={c.line} height={48} label={`${c.name}'s share price over a month`} />
+          <Line line={c.line} day={c.day} height={48} label={`${c.name}'s share price over a month`} />
           <span className="msub">Share price over a month</span>
         </div>
       )}
