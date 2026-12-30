@@ -6,6 +6,8 @@
  * reviews, statistics or the AI. See apps/worker/src/news.ts and apps/helper/src/news.ts.
  */
 
+import type { MarketsKept, MarketsLook } from './markets';
+
 /** Settings > News. */
 export interface NewsSettings {
   /** Shows the News tab, and lets the PC ask Newsdesk. Off = nothing is asked, sent or kept. */
@@ -22,11 +24,13 @@ export interface NewsSettings {
   trends: boolean;
   /** Worth a look, and Coming up. */
   lists: boolean;
+  /** Market moves and economic figures from MarketMonitor, on the Economy page (markets.ts). */
+  markets: boolean;
 }
 
 /** Each fills whole rows beside the big first story on a PC. */
 export const NEWS_STORIES_CHOICES = [6, 9, 15] as const;
-export const DEFAULT_NEWS: NewsSettings = { on: false, extras: true, stories: 9, home: true, forYou: true, trends: true, lists: true };
+export const DEFAULT_NEWS: NewsSettings = { on: false, extras: true, stories: 9, home: true, forYou: true, trends: true, lists: true, markets: true };
 
 /** Pages taken in a day at most, whatever Newsdesk says. */
 export const NEWS_MAX_PER_DAY = 8;
@@ -83,6 +87,8 @@ export interface NewsStory {
 export interface NewsPage {
   made_at: string;
   home_country: string;
+  /** Economy and markets stories that didn't make the lists below; the PC helper adds them, for the Economy page. */
+  economy?: NewsStory[];
   top: NewsStory[];
   home: NewsStory[];
   for_you: NewsStory[];
@@ -118,6 +124,8 @@ export interface NewsAsk {
   full: boolean;
   extras: boolean;
   forYou: boolean;
+  /** Left out while markets are switched off: which of MarketMonitor's files is here ('' = none). */
+  markets?: { have: string; full: boolean };
 }
 
 /** How the PC's last question to Newsdesk went, sent with each check-in. Times in ms. */
@@ -129,6 +137,8 @@ export interface NewsLook {
   mode: 'off' | 'trial' | 'on' | null;
   /** Newsdesk didn't answer, or the page couldn't be delivered: why, in plain words. */
   problem: string | null;
+  /** MarketMonitor's file, from helpers that look for it. */
+  markets?: MarketsLook | null;
 }
 
 /** GET /api/news. */
@@ -139,6 +149,7 @@ export interface NewsView {
   /** Stories opened in the last few days: id and when. */
   seen: NewsSeen[];
   latest: (NewsDelivery & { receivedAt: number }) | null;
+  markets: MarketsKept | null;
 }
 
 export interface NewsSeen {
@@ -153,4 +164,6 @@ export interface NewsState {
   receivedAt: number | null;
   /** Pages taken today. */
   today: number;
+  /** When the newest market moves came. */
+  marketsAt: number | null;
 }

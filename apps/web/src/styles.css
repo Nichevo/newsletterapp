@@ -41,6 +41,11 @@
   --bias-right: #d0661f;
   --bias-anti: #b8327a;
   --bias-pro: #2d6f8e;
+  /* Market moves: always with an arrow or a sign too. The inks are for text. */
+  --move-up: #0b7a73;
+  --move-down: #c2410c;
+  --move-up-ink: #0a635d;
+  --move-down-ink: #a83709;
   --font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --serif: 'Source Serif 4', 'Iowan Old Style', Georgia, serif;
   --radius: 14px;
@@ -72,6 +77,10 @@
     --green-ink: #7fd39a;
     --purple-tint: #2a2440;
     --purple-ink: #c3b4f0;
+    --move-up: #35a89f;
+    --move-down: #e8703a;
+    --move-up-ink: #6fd0c8;
+    --move-down-ink: #f59a6c;
     --swipe-read: #5b646c;
     --swipe-save: #0f7f79;
     --swipe-long: #c2532a;
@@ -7455,6 +7464,352 @@ a.chip { text-decoration: none; }
 @media (min-width: 1900px) {
   .ngrid:not(.ngrid--small) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Economy page: market moves (components/Markets.tsx) ---------- */
+
+.msummary {
+  padding-top: 26px;
+}
+
+.msummary p {
+  margin: 0;
+  max-width: 44em;
+  color: var(--quiet);
+}
+
+.msummary p:first-child {
+  max-width: 28em;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 25px;
+  line-height: 1.2;
+  font-weight: 700;
+  text-wrap: pretty;
+}
+
+.mchange {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mchange--up {
+  color: var(--move-up-ink);
+}
+
+.mchange--down {
+  color: var(--move-down-ink);
+}
+
+.mfill--up {
+  background: var(--move-up);
+}
+
+.mfill--down {
+  background: var(--move-down);
+}
+
+.mfill--flat {
+  background: var(--muted);
+}
+
+.mtiles,
+.mgrid {
+  display: grid;
+  gap: 10px;
+}
+
+.mtiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mtile,
+.mpanel {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 13px 14px;
+}
+
+.mtile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.mtile__name {
+  color: var(--quiet);
+}
+
+.mtile__value {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.mtile__note {
+  margin-top: auto;
+}
+
+.mtile__note,
+.msub {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.mline {
+  position: relative;
+  display: block;
+  margin: 6px 6px 4px 0;
+}
+
+.mline svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.mline polyline {
+  fill: none;
+  stroke: var(--bias-centre);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.mline .mline--up {
+  stroke: var(--move-up);
+}
+
+.mline .mline--down {
+  stroke: var(--move-down);
+}
+
+.mline i {
+  position: absolute;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.mpanel h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mpanel p {
+  margin: 0;
+}
+
+.mpanel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.mpanel__head .mchange {
+  font-size: 18px;
+}
+
+.msplit {
+  display: grid;
+  gap: 28px;
+  padding: 18px 16px;
+}
+
+.msplit > div {
+  min-width: 0;
+}
+
+.msplit .msub {
+  margin: 2px 0 14px;
+}
+
+.msplit .mpulled {
+  margin: 14px 0 0;
+}
+
+.mbig__plot {
+  position: relative;
+  margin-left: 50px;
+}
+
+.mbig__plot u {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border);
+  text-decoration: none;
+}
+
+.mbig__plot em {
+  position: absolute;
+  left: -50px;
+  top: -9px;
+  font: 13px / 18px var(--font);
+  color: var(--muted);
+}
+
+.mbig__plot .mline {
+  margin: 0 5px 0 0;
+}
+
+.mbig__axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 10px 0 0 50px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.mbars {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.mbars__row {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+}
+
+.mbars__row b {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mbars__track {
+  position: relative;
+  height: 14px;
+}
+
+.mbars__track i {
+  position: absolute;
+  top: 0;
+  height: 14px;
+}
+
+.mbars__track .mfill--up {
+  border-radius: 0 4px 4px 0;
+}
+
+.mbars__track .mfill--down {
+  border-radius: 4px 0 0 4px;
+}
+
+.mbars__track s {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--border-strong);
+}
+
+.mcompany {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.mcompany__why {
+  font-size: 15px;
+  line-height: 1.42;
+  color: var(--quiet);
+}
+
+.mcompany__why a {
+  color: var(--teal-ink);
+}
+
+.mcompany__parts {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.mrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 9px;
+  font-size: 15px;
+}
+
+.mfigures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.mfigures dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.mfigures dd {
+  margin: 0;
+  font-size: 17px;
+}
+
+.mfigures + p {
+  margin-top: 8px;
+}
+
+@media (min-width: 640px) {
+  .msummary p:first-child {
+    font-size: 32px;
+  }
+
+  .mtiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .mgrid {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+
+  .mgrid--companies {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .msplit {
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    padding: 20px 22px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .mtiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .mgrid--companies {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+
+  .msplit {
+    gap: 44px;
   }
 }
 

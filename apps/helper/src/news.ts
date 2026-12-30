@@ -1,4 +1,4 @@
-import { NEWS_REGULAR_KINDS, type HelperConfig, type NewsEdition, type NewsLook, type NewsPage } from '@newsletterapp/shared';
+import { NEWS_REGULAR_KINDS, type HelperConfig, type NewsEdition, type NewsLook, type NewsPage, type NewsStory } from '@newsletterapp/shared';
 import { fetch as plainFetch } from 'undici';
 import type { AppClient } from './app';
 import type { LocalConfig } from './config';
@@ -40,6 +40,80 @@ function note(problem: string | null) {
   lastProblem = problem;
 }
 
+/** Economy and markets stories sent beside the page, for the Economy part of the News tab. */
+const ECONOMY_MOST = 6;
+
+interface ApiArticle {
+  headline: string;
+  url: string | null;
+  outlet: string | null;
+  outlet_country: string | null;
+  unchecked: boolean;
+  copy_of: number | null;
+}
+
+/**
+ * The day's biggest economy and markets stories that aren't on the page already, from Newsdesk's
+ * list for other apps. Newsdesk picks the page by importance across all topics, so on a busy day
+ * few of them make it by themselves.
+ */
+async function economyStories(url: string, page: NewsPage): Promise<NewsStory[]> {
+  const get = async <T>(path: string): Promise<T> => {
+    const res = await plainFetch(`${url}/api/v1${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`Newsdesk answered with an error (${res.status})`);
+    return (await res.json()) as T;
+  };
+  const here = new Set([...page.top, ...page.home, ...page.for_you].map((s) => s.id));
+  const found = new Map<number, NewsStory>();
+  for (const topic of ['economy', 'markets']) {
+    const { stories } = await get<{ stories: NewsStory[] }>(`/stories?topic=${topic}&days=1&min_outlets=3&limit=30`);
+    for (const s of stories) if (!here.has(s.id)) found.set(s.id, s);
+  }
+  const best = [...found.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, ECONOMY_MOST);
+  const out: NewsStory[] = [];
+  for (const s of best) {
+    const { articles } = await get<{ articles: ApiArticle[] }>(`/stories/${s.id}?limit=60`);
+    // One article from each outlet, own reports before news agency copies.
+    const outlets = new Set<string>();
+    const read = articles
+      .filter((a) => a.url && /^https?:/i.test(a.url) && !a.unchecked)
+      .sort((a, b) => Number(a.copy_of !== null) - Number(b.copy_of !== null))
+      .filter((a) => !outlets.has(a.outlet ?? '') && outlets.add(a.outlet ?? ''))
+      .slice(0, 5)
+      .map((a) => ({ headline: a.headline, url: a.url, outlet: a.outlet, country: a.outlet_country, lean: 'unrated' as const }));
+    out.push({
+      id: s.id,
+      title: s.title,
+      summary: s.summary,
+      started_at: s.started_at,
+      first_seen: s.first_seen,
+      last_seen: s.last_seen,
+      articles: s.articles,
+      outlets: s.outlets,
+      languages: s.languages,
+      score: s.score,
+      topics: s.topics,
+      countries: s.countries,
+      leaning: s.leaning,
+      link: s.link,
+      read,
+      // What only Newsdesk's own page has.
+      picture: null,
+      mark: null,
+      score_why: [],
+      home_score: null,
+      unusual: null,
+      flag: null,
+      claimed_share: null,
+      outlets_by_day: [],
+      happened: [],
+      disputed: [],
+      because: [],
+    });
+  }
+  return out;
+}
+
 /** Asks Newsdesk when it's due, and sends the page on when Newsdesk says so. Never throws. */
 export async function runNews(config: HelperConfig, app: AppClient, cfg: LocalConfig): Promise<void> {
   const ask = config.news;
@@ -70,8 +144,13 @@ export async function runNews(config: HelperConfig, app: AppClient, cfg: LocalCo
       else if (!regular && !ask.extras && ask.have) log(`news: extra updates are off; edition ${edition.id} (${edition.kind}) stays on the PC`);
       else {
         // Stories matched to your interests only leave the PC while For you is on.
-        await app.news({ edition, page: ask.forYou ? page : { ...page, for_you: [] } });
-        log(`news: sent edition ${edition.id} (${edition.kind}): ${edition.reason}`);
+        const sent = ask.forYou ? page : { ...page, for_you: [] };
+        const economy = await economyStories(cfg.newsdeskUrl, sent).catch((err: unknown) => {
+          log('news: no extra economy stories this time:', words(err));
+          return [];
+        });
+        await app.news({ edition, page: { ...sent, economy } });
+        log(`news: sent edition ${edition.id} (${edition.kind}) with ${economy.length} economy stories: ${edition.reason}`);
       }
     }
   } catch (err) {

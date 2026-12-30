@@ -26,6 +26,8 @@ export interface LocalConfig {
   activityLog: boolean;
   /** Newsdesk on this PC, asked for the News tab's headlines. */
   newsdeskUrl: string;
+  /** MarketMonitor's page for the News tab's Economy part: a file it writes on this PC. */
+  marketsFile: string;
   /** Days of activity log files kept. */
   activityLogDays: number;
   /**
@@ -68,6 +70,10 @@ export function loadConfig(): LocalConfig {
     braveApiKey: typeof raw.braveApiKey === 'string' && raw.braveApiKey.trim() ? raw.braveApiKey.trim() : undefined,
     embedModel: embedModel(raw.embedModel),
     newsdeskUrl: (typeof raw.newsdeskUrl === 'string' && raw.newsdeskUrl.trim() ? raw.newsdeskUrl.trim() : 'http://127.0.0.1:8020').replace(/\/+$/, ''),
+    marketsFile:
+      typeof raw.marketsFile === 'string' && raw.marketsFile.trim()
+        ? raw.marketsFile.trim()
+        : join(process.env.LOCALAPPDATA ?? homedir(), 'MarketMonitor prices', 'reader.markets.json'),
     activityLog: raw.activityLog !== false,
     activityLogDays: typeof raw.activityLogDays === 'number' && raw.activityLogDays > 0 ? raw.activityLogDays : 30,
     keepAlive: typeof raw.keepAlive === 'string' && /^\d+(ms|s|m|h)?$/.test(raw.keepAlive.trim()) ? raw.keepAlive.trim() : '30s',

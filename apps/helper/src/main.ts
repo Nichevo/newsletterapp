@@ -1,4 +1,4 @@
-import { HELPER_VERSION, type AskJob, type HelperConfig, type HelperJob, type ModelRef, type TrialResultInput } from '@newsletterapp/shared';
+import { HELPER_VERSION, type AskJob, type HelperConfig, type HelperJob, type ModelRef, type NewsLook, type TrialResultInput } from '@newsletterapp/shared';
 import { statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { askLookups, lookupsText, summaryLookups, toSources, type Lookups } from
 import { holdReport, holdsSent, runFetchJob, setSkipSites, whenPassed } from './fetch';
 import { log, pendingEvents, report, sentEvents } from './log';
 import { siteOfUrl } from './sites';
+import { marketsLook, runMarkets } from './markets';
 import { newsLook, runNews } from './news';
 import { runFollow } from './follow';
 import { runReview } from './reviews';
@@ -168,7 +169,7 @@ async function heartbeat(): Promise<HelperConfig> {
     embedStore: embeddings.model ? embeddings.store : null,
     embedCount: embeddings.count,
     gpuPause: pauseForApp(),
-    news: newsLook(),
+    news: withMarkets(newsLook()),
     ...report,
     events,
   });
@@ -177,6 +178,9 @@ async function heartbeat(): Promise<HelperConfig> {
   setSkipSites(config.skipSites);
   return config;
 }
+
+/** MarketMonitor's file is mentioned beside Newsdesk's last answer. */
+const withMarkets = (look: NewsLook | null) => look && { ...look, markets: marketsLook() };
 
 function userMessage(job: Pick<HelperJob, 'sourceName' | 'fromName' | 'subject' | 'html' | 'text'>, c: LocalConfig): string {
   return [
@@ -684,6 +688,7 @@ async function tick(): Promise<number> {
   // News from Newsdesk on this PC: a quick question every 15 minutes, no model and no GPU.
   doing('asking Newsdesk for news');
   await runNews(config, app, cfg);
+  await runMarkets(config, app, cfg);
   // Another program on the PC (Forge) has asked for the GPU: fetch feeds and pages, and nothing else.
   const held = gpuPause();
   if (held) {

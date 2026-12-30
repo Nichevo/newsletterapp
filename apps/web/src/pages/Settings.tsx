@@ -610,6 +610,13 @@ function NewsSettingsSection({ settings, onSave }: { settings: AppSettings; onSa
             <OptionSwitch label="For you" help="newsForYou" value={n.forYou} onChange={(forYou) => set({ forYou })} />
             <OptionSwitch label="Trends, searches and news mood" value={n.trends} onChange={(trends) => set({ trends })} />
             <OptionSwitch label="Worth a look and Coming up" value={n.lists} onChange={(lists) => set({ lists })} />
+            <OptionSwitch label="Market moves under Economy" help="newsMarkets" value={n.markets} onChange={(markets) => set({ markets })} />
+            {n.markets && state && (
+              <span className="hint">
+                {state.marketsAt ? `Market moves came ${relativeTime(state.marketsAt)}. ` : ''}
+                {state.look?.markets?.problem ? `${state.look.markets.problem}.` : state.marketsAt ? '' : 'No market moves yet. Your PC looks every 15 minutes.'}
+              </span>
+            )}
           </>
         )}
         <span className="hint">

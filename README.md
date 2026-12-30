@@ -19,7 +19,8 @@ Later phases add AI summaries and tags (local Ollama via a PC helper, hosted mod
 apps/worker     Cloudflare Worker: email handler + JSON API (Hono) + serves the web app
 apps/web        React + Vite PWA
 apps/helper     PC helper (Node, Windows): pulls AI jobs, runs Ollama, posts summaries back;
-                asks Newsdesk (a separate program on the PC) for the News tab's headlines
+                asks Newsdesk (a separate program on the PC) for the News tab's headlines,
+                reads MarketMonitor's file (another program there) for its Economy page
 packages/shared Types shared by all three
 scripts/        prepare-deploy.mjs, run by the deploy workflow
 ```
