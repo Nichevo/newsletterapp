@@ -1,4 +1,4 @@
-import { NEWS_STALE_MS, type NewsStory, type NewsView } from '@newsletterapp/shared';
+import { MARKETS_STALE_MS, NEWS_STALE_MS, type NewsStory, type NewsView } from '@newsletterapp/shared';
 import { api } from './api';
 
 /** The News page as last loaded, shared by the tab and its story pages, so opening a story loads nothing. */
@@ -7,8 +7,8 @@ let view: NewsView | null = null;
 const opened = new Set<number>();
 /** Articles kept from story pages this visit: web address -> the saved copy's id. */
 export const kept = new Map<string, string>();
-/** Where the News tab was scrolled to, for coming back from a story. */
-export const place = { y: 0 };
+/** Where the News tab was scrolled to and which topic was picked, for coming back from a story. */
+export const place: { y: number; topic: string | null } = { y: 0, topic: null };
 
 export const loadedNews = () => view;
 
@@ -30,9 +30,12 @@ export function freshPage(v: NewsView) {
   return v.latest && Date.now() - ms(v.latest.edition.made_at) < NEWS_STALE_MS ? v.latest : null;
 }
 
+/** The newest market moves, unless they are too old to show. */
+export const freshMarkets = (v: NewsView) => (v.markets && Date.now() - ms(v.markets.page.made_at) < MARKETS_STALE_MS ? v.markets.page : null);
+
 export function findStory(v: NewsView, id: number): NewsStory | null {
   const p = v.latest?.page;
-  return p ? ([...p.top, ...(p.home ?? []), ...(p.for_you ?? [])].find((s) => s.id === id) ?? null) : null;
+  return p ? ([...p.top, ...(p.home ?? []), ...(p.for_you ?? []), ...(p.economy ?? [])].find((s) => s.id === id) ?? null) : null;
 }
 
 export const isSeen = (v: NewsView, id: number) => opened.has(id) || v.seen.some((s) => s.id === id);
@@ -57,6 +60,10 @@ const TOPIC: Record<string, string> = {
   infrastructure: 'Infrastructure',
 };
 export const topicName = (key: string) => TOPIC[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+
+/** The Economy page takes both of these topics, with the market moves under them. */
+export const ECONOMY = 'economy';
+export const isEconomic = (s: NewsStory) => s.topics.some((t) => t === 'economy' || t === 'markets');
 
 /** Newsdesk names countries by three letters; the likely homes are spelled out. */
 const COUNTRY: Record<string, string> = {

@@ -22,6 +22,7 @@ export * from './security';
 export * from './problems';
 export * from './bias';
 export * from './news';
+export * from './markets';
 import { DEFAULT_REVIEW_SETTINGS, type ReviewSettings } from './reviews';
 import type { StatusSummary } from './status';
 import type { SourceCatchUp } from './catchup';
@@ -1258,7 +1259,7 @@ export interface PcHoldsView {
 }
 
 /** Bump with every change to apps/helper; the helper updates itself when the app has a newer one. */
-export const HELPER_VERSION = '0.22.0';
+export const HELPER_VERSION = '0.23.0';
 
 /** The Worker's answer to a heartbeat: what the helper should do. */
 export interface HelperConfig {

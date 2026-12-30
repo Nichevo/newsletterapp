@@ -187,7 +187,7 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
   const exBase = base.expiry ?? DEFAULT_EXPIRY;
   const nw = (input.news && typeof input.news === 'object' ? input.news : {}) as Partial<NewsSettings>;
   const nwBase = base.news ?? DEFAULT_NEWS;
-  const nwBool = (k: Exclude<keyof NewsSettings, 'stories'>) => (typeof nw[k] === 'boolean' ? nw[k] : nwBase[k]);
+  const nwBool = (k: Exclude<keyof NewsSettings, 'stories'>) => (typeof nw[k] === 'boolean' ? nw[k] : (nwBase[k] ?? DEFAULT_NEWS[k]));
   const bb = (input.bringBack && typeof input.bringBack === 'object' ? input.bringBack : {}) as Partial<BringBackSettings>;
   const bbBase = base.bringBack ?? DEFAULT_BRING_BACK;
   // Plain email addresses only, lower-case, no duplicates.
@@ -231,6 +231,7 @@ export function normalizeSettings(input: Partial<AppSettings>, base: AppSettings
       forYou: nwBool('forYou'),
       trends: nwBool('trends'),
       lists: nwBool('lists'),
+      markets: nwBool('markets'),
     },
   };
 }

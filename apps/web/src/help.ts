@@ -301,6 +301,11 @@ export const HELP = {
   newsForYou: h('For you in News', [
     'Stories Newsdesk thinks match your interests, with the reason. Off: your PC leaves these out, so the reasons never leave it. Turning it on shows from the next update. Newsdesk has its own switch for this too.',
   ]),
+  newsMarkets: h('Market moves under Economy', [
+    'MarketMonitor on your PC makes a page after Wall Street closes and again after the Australian market closes, plus up to two extra ones on unusual days. Your PC sends it here, and it shows under the stories when you pick Economy in News.',
+    'Your holdings, watchlists and alerts are never in it. Prices are from when the page was made, not live.',
+    'Only the latest one is kept. Switching this off removes it.',
+  ], 'At most 4 updates a day. Hidden once it is over 4 days old.'),
   srcBrowser: h('Needs a browser', [
     'For pages built by JavaScript, which look empty to a plain fetch. Your PC opens them in a hidden Edge or Chrome window. Slower, so only when needed.',
   ]),

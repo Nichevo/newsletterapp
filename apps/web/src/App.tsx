@@ -146,8 +146,8 @@ export default function App() {
   if (authError) return <SetupNotice error={authError} onRetry={start} />;
   if (!me) return <div className="spinner">Loading…</div>;
 
-  // Remembered from before News existed, it may be missing.
-  const news = me.news ?? DEFAULT_NEWS;
+  // Remembered from before News or one of its switches existed, it may be missing.
+  const news = { ...DEFAULT_NEWS, ...me.news };
   const isReader = location.pathname.startsWith('/item/');
 
   return (
