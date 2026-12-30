@@ -5049,6 +5049,10 @@ a.chip { text-decoration: none; }
   gap: 8px;
 }
 
+.cu-heads__row {
+  flex-wrap: wrap;
+}
+
 .cu-heads__t {
   flex: 1;
   min-width: 0;
@@ -5091,6 +5095,49 @@ a.chip { text-decoration: none; }
 
 .cu-rows--mine {
   background: color-mix(in srgb, var(--teal) 8%, transparent);
+}
+
+/* Keep chance: how likely the article was to be a keep rather than one to clear. */
+.cu-chance {
+  flex: none;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  min-width: 3.2em;
+  padding: 5px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: center;
+}
+.cu-chance--hi {
+  background: var(--teal-tint);
+  color: var(--teal-ink);
+}
+.cu-chance--mid {
+  background: var(--amber-tint);
+  color: var(--amber-ink);
+}
+.cu-chance--lo {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--muted);
+}
+.cu-chance[aria-expanded='true'] {
+  border-color: currentColor;
+}
+.cu-rows__row .cu-chance {
+  float: right;
+  margin: 0 0 4px 6px;
+}
+.cu-chance-why {
+  display: block;
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
 }
 
 /* ---------- Trial inbox views (Web, Lines, Front page, Radar, Wall, River) ---------- */
