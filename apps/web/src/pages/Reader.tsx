@@ -15,7 +15,7 @@ import { goBack } from '../back';
 import { api, isPhone } from '../api';
 import { EmailBody } from '../components/EmailBody';
 import { tailStart } from '../adTail';
-import { RowPicture } from '../components/ItemRow';
+import { PictureViewer, RowPicture } from '../components/ItemRow';
 import { AiNotes, HighlightSheet, SelectionBar, TextBody, useArticleSelection } from '../components/Highlights';
 import { applyMarks, matchScore, revealMark } from '../highlight';
 import { aiAttribution, longDate, readingMinutes, shortTime } from '../format';
@@ -119,6 +119,11 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
   }, [id, attempt]);
 
   useReadingTracker(id, item !== null);
+
+  // A picture tapped in the article, shown over the reader with a Close button.
+  const [picture, setPicture] = useState<string | null>(null);
+  const closePicture = useCallback(() => setPicture(null), []);
+  useEffect(() => setPicture(null), [id]);
 
   const onLinkClick = useCallback(
     (href: string) => {
@@ -405,6 +410,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
       {keys.bar}
 
       <div className="reader__body">
+        {picture && <PictureViewer src={picture} alt="" onClose={closePicture} />}
         {missingPicture && (
           <figure className="reader__picture">
             <RowPicture src={missingPicture.src} alt={missingPicture.alt ?? missingPicture.title ?? ''} />
@@ -427,6 +433,7 @@ export function ReaderPage({ onChanged, keySentencesOn = false }: { onChanged: (
             onRoot={marks.setRoot}
             onHighlightTap={marks.openSheet}
             onInternalLink={(path) => navigate(path)}
+            onPictureOpen={setPicture}
             onMissing={marks.setMissing}
             onDrawn={keys.onDrawn}
             onKeyTap={keys.onKeyTap}

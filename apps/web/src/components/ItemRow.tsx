@@ -368,8 +368,14 @@ export function RowPicture({ src, alt }: { src: string; alt: string }) {
   return <img src={shown} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => shown !== src && setShown(src)} />;
 }
 
-/** The whole picture on its own screen, full width and scrollable, for tall infographics. */
-function PictureViewer({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+/** A picture served by the app itself: on an iPhone or iPad home-screen app a new tab for it opens inside the app with no way back. */
+const ownPicture = (src: string) => new URL(src, location.href).origin === location.origin;
+
+/**
+ * The whole picture on its own screen, full width and scrollable, for tall infographics.
+ * Close sits outside the scrolling part so it stays on screen however far the picture scrolls.
+ */
+export function PictureViewer({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const [shown, setShown] = useState(() => originalSize(src) ?? src);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -381,21 +387,46 @@ function PictureViewer({ src, alt, onClose }: { src: string; alt: string; onClos
       document.body.style.overflow = overflow;
     };
   }, [onClose]);
+  // Taps and swipes here must not reach the article row or reader underneath (React passes them up through the portal).
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return createPortal(
-    <div className="picture-viewer" role="dialog" aria-label="Whole picture" onClick={onClose}>
-      <button type="button" className="picture-viewer__close" onClick={onClose}>
+    <div
+      className="picture-viewer"
+      role="dialog"
+      aria-label="Whole picture"
+      onClick={(e) => {
+        stop(e);
+        onClose();
+      }}
+      onPointerDown={stop}
+      onPointerMove={stop}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+    >
+      <div className="picture-viewer__scroll">
+        <img
+          src={shown}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onClick={(e) => e.stopPropagation()}
+          onError={() => shown !== src && setShown(src)}
+        />
+        {!ownPicture(shown) && (
+          <a className="picture-viewer__link" href={shown} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+            Open in a new tab
+          </a>
+        )}
+      </div>
+      <button
+        type="button"
+        className="picture-viewer__close"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+      >
         Close
       </button>
-      <img
-        src={shown}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        onClick={(e) => e.stopPropagation()}
-        onError={() => shown !== src && setShown(src)}
-      />
-      <a className="picture-viewer__link" href={shown} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-        Open in a new tab
-      </a>
     </div>,
     document.body,
   );

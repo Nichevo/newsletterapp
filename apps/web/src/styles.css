@@ -2379,9 +2379,15 @@ a.pill {
   inset: 0;
   z-index: 1000;
   background: rgba(0, 0, 0, 0.92);
+  overscroll-behavior: contain;
+}
+.picture-viewer__scroll {
+  position: absolute;
+  inset: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 56px 0 24px;
+  overscroll-behavior: contain;
+  padding: calc(env(safe-area-inset-top, 0px) + 56px) 0 calc(env(safe-area-inset-bottom, 0px) + 24px);
   text-align: center;
 }
 .picture-viewer img {
@@ -2392,7 +2398,8 @@ a.pill {
   margin: 0 auto;
 }
 .picture-viewer__close {
-  position: fixed;
+  position: absolute;
+  z-index: 1;
   top: calc(env(safe-area-inset-top, 0px) + 10px);
   right: 12px;
   font: inherit;
